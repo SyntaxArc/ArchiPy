@@ -9,6 +9,7 @@ description: "Release history for the ArchiPy 6.x series"
 
 | Version | Date | Summary |
 |---------|------|---------|
+| [6.2.4](6.2.4.md) | 2026-12-07 | Fixes OpenTelemetry SDK compatibility, aligns dependency minimums with `uv.lock`, and updates four test images. |
 | [6.2.3](6.2.3.md) | 2026-12-01 | Aligns gRPC, HTTPX2, OpenTelemetry, and other dependency minimums with `uv.lock` and updates the Mailpit test image. |
 | [6.2.2](6.2.2.md) | 2026-11-29 | Aligns dependency minimums with `uv.lock` and updates the MySQL, OpenTelemetry Collector, and ScyllaDB test images. |
 | [6.2.1](6.2.1.md) | 2026-11-24 | Aligns minimum dependency versions with `uv.lock`, fixes the `ty` lint rule name, and pulls Redis from Docker Hub. |

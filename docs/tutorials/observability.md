@@ -119,7 +119,7 @@ logger.info("OTel enabled=%s endpoint=%s", config.OTEL.IS_ENABLED, config.OTEL.O
 | `METRICS_PUSHGATEWAY_GROUPING_KEY`       | `{}`                    | Extra grouping labels (max 16 entries); `instance` defaults to the pod (see below)           |
 | `METRICS_PUSHGATEWAY_DELETE_ON_SHUTDOWN` | `true`                  | Delete grouping key on graceful shutdown                                                     |
 | `SYSTEM_METRICS_ENABLED`                 | `true`                  | Process/system metrics instrumentor                                                          |
-| `INSTRUMENTATION_SKIP_DEP_CHECK`         | `["sqlalchemy"]`        | Libraries instrumented even when newer than the instrumentor's declared range                |
+| `INSTRUMENTATION_SKIP_DEP_CHECK`         | `[]`                   | Libraries instrumented even when outside the instrumentor's declared version range            |
 | `LOGS_ENABLED`                           | `true`                  | Enable log export when OTel is on                                                            |
 | `LOGS_EXPORTER`                          | `console`               | Unique logs exporter: `console` or `otlp`                                                    |
 | `FASTAPI_EXCLUDED_URLS`                  | `None`                  | Comma-separated URL patterns skipped by FastAPI                                              |
@@ -397,14 +397,10 @@ Each instrumentor declares the library versions it supports. When a library is i
 that range, ArchiPy logs a **warning** (`no spans will be emitted`) instead of staying silent.
 A library that is simply not installed is skipped at debug level.
 
-`opentelemetry-instrumentation-sqlalchemy` still declares `sqlalchemy<2.1.0`, while ArchiPy requires
-SQLAlchemy 2.1. The cap sits in the instrumentor's `instruments` extra, which is not a hard
-dependency, so installs resolve without error and the instrumentor only refuses at runtime. To keep
-SQLAlchemy spans, `OTEL__INSTRUMENTATION_SKIP_DEP_CHECK` (default `["sqlalchemy"]`) lists the
-libraries that are instrumented anyway; ArchiPy logs one warning naming the mismatch. Set it to `[]`
-to turn the bypass off. Remove a key once its instrumentor supports the installed version:
-`make check-instrumentor-compat` resolves the instrumentor's `instruments` extra together with
-ArchiPy's own SQLAlchemy bound and reports when upstream has caught up (a weekly CI job runs it too).
+The SQLAlchemy instrumentor supports SQLAlchemy 2.1 starting with `0.67b1`. To opt in to instrumenting
+a library outside its instrumentor's supported range, add its key to `OTEL__INSTRUMENTATION_SKIP_DEP_CHECK`.
+ArchiPy logs a warning naming the mismatch. `make check-instrumentor-compat` checks that the SQLAlchemy
+instrumentor's `instruments` extra resolves with ArchiPy's SQLAlchemy minimum.
 
 ### Pydantic AI
 

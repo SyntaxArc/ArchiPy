@@ -758,6 +758,7 @@ Feature: OpenTelemetry decorators
   Scenario: console log exporter writes INFO to stdout
     Given OpenTelemetry is configured for console log export with captured streams
     When I emit an INFO log message "otel-console-info"
+    And the SDK shuts down the OpenTelemetry logger provider
     Then the captured stdout should contain "otel-console-info"
     And the captured stderr should not contain "otel-console-info"
 
@@ -814,14 +815,22 @@ Feature: OpenTelemetry decorators
     And no OpenTelemetry instrumentor error should be logged
     And no OpenTelemetry warning should be logged for "httpx"
 
-  Scenario: SQLAlchemy newer than the instrumentor range is instrumented anyway
+  Scenario: SQLAlchemy 2.1 is instrumented with the default version checks
     Given the SQLAlchemy instrumentor is not bound yet
+    When I run auto-instrumentation of installed libraries
+    Then the library "sqlalchemy" should be auto-instrumented
+
+  Scenario: SQLAlchemy newer than the instrumentor range can be instrumented through the skip list
+    Given the SQLAlchemy instrumentor is not bound yet
+    And the SQLAlchemy instrumentor only supports older SQLAlchemy versions
+    And SQLAlchemy is in the OTEL instrumentation skip list
     When I run auto-instrumentation of installed libraries
     Then the library "sqlalchemy" should be auto-instrumented
     And an OpenTelemetry warning should say that the version check is bypassed for "sqlalchemy"
 
   Scenario: SQLAlchemy removed from the skip list is reported instead of instrumented
     Given the SQLAlchemy instrumentor is not bound yet
+    And the SQLAlchemy instrumentor only supports older SQLAlchemy versions
     And the OTEL instrumentation skip list is empty
     When I run auto-instrumentation of installed libraries
     Then the library "sqlalchemy" should not be auto-instrumented

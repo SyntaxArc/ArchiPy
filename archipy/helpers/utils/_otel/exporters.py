@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from typing import Never
 
     import grpc
     from opentelemetry.exporter.otlp.proto.http import Compression
@@ -51,7 +52,8 @@ def create_console_log_exporter() -> LogRecordExporter:
                 return LogRecordExportResult.FAILURE
             return LogRecordExportResult.SUCCESS
 
-        def shutdown(self) -> None:
+        def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
+            _ = timeout_millis
             stdout_exporter.shutdown()
             stderr_exporter.shutdown()
 
