@@ -1,8 +1,6 @@
 name: Instrumentor compatibility
 
-# opentelemetry-instrumentation-sqlalchemy caps SQLAlchemy below 2.1 while ArchiPy requires 2.1, so ArchiPy
-# instruments SQLAlchemy through OTEL.INSTRUMENTATION_SKIP_DEP_CHECK. This job fails as soon as an instrumentor
-# release supports the required version, which is the signal to remove the bypass.
+# Verify the SQLAlchemy instrumentor still resolves with the SQLAlchemy version ArchiPy requires.
 on:
   schedule:
     - cron: '0 6 * * 1'

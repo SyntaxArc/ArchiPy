@@ -386,11 +386,9 @@ class OpentelemetryConfig(BaseModel):
         ),
     )
     INSTRUMENTATION_SKIP_DEP_CHECK: list[str] = Field(
-        default=["sqlalchemy"],
+        default_factory=list,
         description=(
-            "Auto-instrumentation keys (e.g. sqlalchemy) that are instrumented even when the installed library is "
-            "newer than the instrumentor's declared version range. ArchiPy requires SQLAlchemy 2.1 while "
-            "opentelemetry-instrumentation-sqlalchemy still declares <2.1.0; remove the key once upstream supports it"
+            "Auto-instrumentation keys that may bypass the instrumentor's version check for an installed library"
         ),
     )
     FASTAPI_LOGS_ENABLED: bool = Field(

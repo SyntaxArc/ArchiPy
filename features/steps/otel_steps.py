@@ -1835,7 +1835,8 @@ def step_given_console_logs_captured(context):
     import io
     import sys
 
-    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+    from opentelemetry.instrumentation.logging.handler import LoggingHandler
+    from opentelemetry.sdk._logs import LoggerProvider
     from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
     from opentelemetry.sdk.resources import Resource
 
@@ -1868,6 +1869,13 @@ def step_given_console_logs_captured(context):
     test_logger.propagate = False
     scenario_context.store("console_test_logger", test_logger)
     scenario_context.store("otel_enabled_for_test", True)
+
+
+@when("the SDK shuts down the OpenTelemetry logger provider")
+def step_when_sdk_shuts_down_logger_provider(context: Context) -> None:
+    provider = OtelUtils.logger_provider()
+    assert provider is not None, "No OpenTelemetry logger provider is configured"
+    provider.shutdown()
 
 
 @when('I build OpentelemetryConfig with LOGS_EXPORTER "{exporter}"')
@@ -2584,6 +2592,20 @@ def step_given_sqlalchemy_instrumentor_unbound(context):
     _snapshot_otel_config(get_current_scenario_context(context))
     _uninstrument_all()
     OtelUtils._instrumented_libraries.discard("sqlalchemy")
+
+
+@given("the SQLAlchemy instrumentor only supports older SQLAlchemy versions")
+def step_given_sqlalchemy_dependency_out_of_range(context: Context) -> None:
+    import opentelemetry.instrumentation.sqlalchemy as sqlalchemy_instrumentation
+
+    context.add_cleanup(setattr, sqlalchemy_instrumentation, "_instruments", sqlalchemy_instrumentation._instruments)
+    sqlalchemy_instrumentation._instruments = ("sqlalchemy < 2.1.0",)
+
+
+@given("SQLAlchemy is in the OTEL instrumentation skip list")
+def step_given_sqlalchemy_skip_dep_check(context: Context) -> None:
+    _snapshot_otel_config(get_current_scenario_context(context))
+    BaseConfig.global_config().OTEL.INSTRUMENTATION_SKIP_DEP_CHECK = ["sqlalchemy"]
 
 
 @given("the OTEL instrumentation skip list is empty")

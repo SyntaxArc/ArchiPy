@@ -4,23 +4,21 @@
 # dependencies = []
 # ///
 
-"""Tell when an OpenTelemetry instrumentor supports the library ArchiPy requires.
+"""Check that OpenTelemetry instrumentors support the libraries ArchiPy requires.
 
-ArchiPy requires sqlalchemy>=2.1.4, but opentelemetry-instrumentation-sqlalchemy still declares
-sqlalchemy<2.1.0 in its "instruments" extra. ArchiPy instruments SQLAlchemy through
-OTEL.INSTRUMENTATION_SKIP_DEP_CHECK. The extra is optional, so resolve both requirements
-together to detect when the bypass can be removed.
+Resolve each library together with its instrumentor's optional "instruments" extra
+to check version compatibility.
 
 Exit codes:
-    0: The conflict is still present.
-    1: A pair resolves. Remove its bypass from OTEL.INSTRUMENTATION_SKIP_DEP_CHECK.
+    0: All pairs resolve.
+    1: A library and instrumentor pair has conflicting requirements.
     2: The check failed, for example because of a network or index error.
 """
 
 import subprocess
 import sys
 
-PAIRS = (("sqlalchemy>=2.1.4", "opentelemetry-instrumentation-sqlalchemy[instruments]>=0.66b1"),)
+PAIRS = (("sqlalchemy>=2.1.10", "opentelemetry-instrumentation-sqlalchemy[instruments]>=0.67b1"),)
 
 
 def main() -> int:
@@ -36,10 +34,10 @@ def main() -> int:
             check=False,
         )
         if result.returncode == 0:
-            print(f"SUPPORTED: {instrumentor} now resolves with {library}. Remove the bypass for it.")
-            status = 1
+            print(f"SUPPORTED: {instrumentor} resolves with {library}.")
         elif "No solution found" in result.stdout:
-            print(f"STILL CONFLICTING: {instrumentor} with {library}")
+            print(f"CONFLICT: {instrumentor} with {library}")
+            status = 1
         else:
             print(f"CHECK FAILED for {instrumentor}:\n{result.stdout}", end="")
             return 2

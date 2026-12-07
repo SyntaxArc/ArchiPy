@@ -7,7 +7,7 @@ __lazy_modules__ = ["archipy.configs.base_config", "archipy.models.errors"]
 import asyncio
 import functools
 import inspect
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from archipy.configs.base_config import BaseConfig
 from archipy.helpers.utils.otel_utils import OtelUtils
@@ -15,12 +15,13 @@ from archipy.models.errors import InvalidArgumentError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
+    from contextlib import AbstractContextManager
 
     from opentelemetry.context import Context
-    from opentelemetry.trace import Span, SpanKind, Tracer
+    from opentelemetry.trace import Span, SpanKind
     from opentelemetry.util.types import AttributeValue
 
-    from archipy.helpers.utils._otel.noop import _NoOpSpan, _NoOpTracer
+    from archipy.helpers.utils._otel.noop import _NoOpSpan
 
 _ATTR_VALUE_MAX_LEN = 256
 _REDACTED_ATTR_VALUE = "***"
@@ -57,16 +58,6 @@ class _NamedFunction[**P, R](Protocol):
     __name__: str
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R: ...
-
-
-class _SpanStartOptions(TypedDict, total=False):
-    """Keyword arguments passed to ``Tracer.start_as_current_span``."""
-
-    kind: SpanKind
-    record_exception: bool
-    set_status_on_exception: bool
-    attributes: dict[str, AttributeValue]
-    context: Context
 
 
 def _is_sensitive_arg_name(arg_name: str) -> bool:
@@ -178,20 +169,22 @@ def _resolve_kind(kind: SpanKind | None) -> SpanKind:
 
 
 def _prepare_span(
+    span_name: str,
     *,
     kind: SpanKind | None,
     attributes: Mapping[str, object] | None,
     root: bool,
-) -> tuple[Tracer | _NoOpTracer, _SpanStartOptions] | None:
-    """Resolve the tracer and span start options, or None when tracing is inactive.
+) -> AbstractContextManager[Span | _NoOpSpan] | None:
+    """Prepare the span context manager when tracing is active.
 
     Args:
+        span_name: Name of the span to create.
         kind: OpenTelemetry span kind (defaults to INTERNAL).
         attributes: Optional static span attributes.
         root: When True, start the span with a fresh (detached) context.
 
     Returns:
-        ``(tracer, start_kwargs)``, or None when traces are disabled or OTel is unavailable.
+        A span context manager, or None when traces are disabled or OTel is unavailable.
     """
     config = BaseConfig.global_config()
     if not OtelUtils.is_traces_enabled(config):
@@ -207,21 +200,22 @@ def _prepare_span(
     except ImportError:
         return None
 
-    # Disable SDK auto-record/status — we handle both manually for BaseError mapping.
-    start_kwargs: _SpanStartOptions = {
-        "kind": resolved_kind,
-        "record_exception": False,
-        "set_status_on_exception": False,
-    }
-    sanitized = _sanitize_attributes(attributes)
-    if sanitized:
-        start_kwargs["attributes"] = sanitized
+    context: Context | None = None
     if root:
         from opentelemetry import trace
         from opentelemetry.trace import INVALID_SPAN
 
-        start_kwargs["context"] = trace.set_span_in_context(INVALID_SPAN)
-    return tracer, start_kwargs
+        context = trace.set_span_in_context(INVALID_SPAN)
+
+    # Disable SDK auto-record/status — we handle both manually for BaseError mapping.
+    return tracer.start_as_current_span(
+        span_name,
+        context=context,
+        kind=resolved_kind,
+        attributes=_sanitize_attributes(attributes),
+        record_exception=False,
+        set_status_on_exception=False,
+    )
 
 
 def _run_traced[R](
@@ -252,12 +246,11 @@ def _run_traced[R](
     Returns:
         The return value of ``func``.
     """
-    prepared = _prepare_span(kind=kind, attributes=attributes, root=root)
-    if prepared is None:
+    span_context = _prepare_span(span_name, kind=kind, attributes=attributes, root=root)
+    if span_context is None:
         return func(*args, **kwargs)
-    tracer, start_kwargs = prepared
 
-    with tracer.start_as_current_span(span_name, **start_kwargs) as span:
+    with span_context as span:
         _apply_capture_args(span, signature, args, kwargs, capture_args)
         _set_code_attributes(span, func)
         try:
@@ -311,12 +304,11 @@ async def _run_traced_async[T](
     Returns:
         The return value of ``func``.
     """
-    prepared = _prepare_span(kind=kind, attributes=attributes, root=root)
-    if prepared is None:
+    span_context = _prepare_span(span_name, kind=kind, attributes=attributes, root=root)
+    if span_context is None:
         return await func(*args, **kwargs)
-    tracer, start_kwargs = prepared
 
-    with tracer.start_as_current_span(span_name, **start_kwargs) as span:
+    with span_context as span:
         _apply_capture_args(span, signature, args, kwargs, capture_args)
         _set_code_attributes(span, func)
         try:

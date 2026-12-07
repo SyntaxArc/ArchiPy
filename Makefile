@@ -96,7 +96,7 @@ security: ## Run security scan with Bandit
 	$(PYTHON) bandit -c pyproject.toml -r archipy/ packages/ -f json -o bandit-report.json || true
 
 .PHONY: check-instrumentor-compat
-check-instrumentor-compat: ## Check whether OTel instrumentors now support the library versions ArchiPy requires
+check-instrumentor-compat: ## Check that OTel instrumentors support the library versions ArchiPy requires
 	@echo "${BLUE}Checking OpenTelemetry instrumentor compatibility...${NC}"
 	$(UV) run --script scripts/check_instrumentor_compat.py
 
