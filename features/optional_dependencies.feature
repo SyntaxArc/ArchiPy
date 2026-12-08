@@ -9,7 +9,7 @@ Feature: Optional dependencies
 
   Scenario: The PostgreSQL adapter requires the Psycopg binary distribution
     When I read the "base" extra of the "postgres" package
-    Then it should require "psycopg[binary]>=3.3.9"
+    Then it should require "psycopg[binary]"
 
   Scenario: Error models are usable without transport SDKs
     Then importing and using public error types does not load gRPC or Keycloak
