@@ -11,7 +11,7 @@ jobs:
   build:
     name: build packages (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    container: ghcr.io/astral-sh/uv:0.13.9-trixie
+    container: ghcr.io/astral-sh/uv:0.13.13-trixie
     env:
       UV_PYTHON: ${{ matrix.python-version }}
     strategy:
@@ -47,7 +47,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    container: ghcr.io/astral-sh/uv:0.13.9-trixie
+    container: ghcr.io/astral-sh/uv:0.13.13-trixie
     steps:
     - name: Download distributions
       uses: actions/download-artifact@v5

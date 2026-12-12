@@ -13,7 +13,7 @@ jobs:
   ruff:
     name: Ruff (${{ matrix.target-version }})
     runs-on: ubuntu-latest
-    container: ghcr.io/astral-sh/uv:0.13.9-trixie
+    container: ghcr.io/astral-sh/uv:0.13.13-trixie
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +35,7 @@ jobs:
   gherkin:
     name: gherkin (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    container: ghcr.io/astral-sh/uv:0.13.9-trixie
+    container: ghcr.io/astral-sh/uv:0.13.13-trixie
     env:
       UV_PYTHON: ${{ matrix.python-version }}
     strategy:
