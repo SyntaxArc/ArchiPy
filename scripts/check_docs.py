@@ -5,7 +5,7 @@
 #     "mkdocstrings-python>=2.0.11",
 #     "mkdocstrings>=1.0.8",
 #     "pymdown-extensions>=13.1.2",
-#     "zensical==0.1.3",
+#     "zensical==0.1.6",
 # ]
 # ///
 

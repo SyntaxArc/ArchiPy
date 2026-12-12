@@ -16,7 +16,7 @@ dependencies = [
 sync = ["pymysql>=1.2.4"]
 async = [
     "sqlalchemy[asyncio]>=2.1.10",
-    "asyncmy>=0.2.18",
+    "asyncmy>=0.3.0",
 ]
 
 [build-system]

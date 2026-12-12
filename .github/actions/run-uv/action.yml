@@ -38,4 +38,4 @@ runs:
             --env BEHAVE_JOBS --env BEHAVE_HEAVY_JOBS --env FEATURES --env EXCLUDED_FEATURES
           )
         fi
-        docker run "${args[@]}" ghcr.io/astral-sh/uv:0.13.9-trixie bash -ec "$UV_COMMAND"
+        docker run "${args[@]}" ghcr.io/astral-sh/uv:0.13.13-trixie bash -ec "$UV_COMMAND"

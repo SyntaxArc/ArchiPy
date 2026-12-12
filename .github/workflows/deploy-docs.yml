@@ -29,7 +29,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: ghcr.io/astral-sh/uv:0.13.9-trixie
+    container: ghcr.io/astral-sh/uv:0.13.13-trixie
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
