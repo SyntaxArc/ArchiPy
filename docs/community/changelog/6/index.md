@@ -9,6 +9,7 @@ description: "Release history for the ArchiPy 6.x series"
 
 | Version | Date | Summary |
 |---------|------|---------|
+| [6.2.8](6.2.8.md) | 2026-12-13 | Adds collapsible navigation, corrects service examples, and tests documentation in Chromium and against PostgreSQL and Redis. |
 | [6.2.7](6.2.7.md) | 2026-12-13 | Updates tutorials and API navigation, fixes reference rendering and install commands, and adds documentation checks. |
 | [6.2.6](6.2.6.md) | 2026-12-12 | Updates asyncmy, Zeep, and other dependency minimums, patches both Redis test images, and refreshes the build tooling. |
 | [6.2.5](6.2.5.md) | 2026-12-08 | Aligns Elasticsearch, HTTPX2, psycopg, and other dependency minimums with `uv.lock` and updates the Temporal test image. |
