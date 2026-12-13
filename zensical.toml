@@ -8,6 +8,7 @@ repo_name = "SyntaxArc/ArchiPy"
 edit_uri = "edit/master/docs/"
 copyright = "Copyright &copy; 2025-2026 Hossein Nejati, Mehdi Einali"
 extra_css = ["assets/stylesheets/docs.css"]
+extra_javascript = ["assets/javascripts/outline.js"]
 
 nav = [
     { "Home" = "index.md" },
@@ -20,6 +21,7 @@ nav = [
     ] },
     { "Tutorials" = [
         { "Overview" = "tutorials/index.md" },
+        { "Operating a User Service" = "tutorials/production.md" },
         { "Adapters" = [
             { "Overview" = "tutorials/adapters/index.md" },
             { "Redis" = "tutorials/adapters/redis.md" },

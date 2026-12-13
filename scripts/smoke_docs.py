@@ -1,15 +1,17 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.14,<4"
-# dependencies = ["archipy[redis]", "click>=8"]
+# dependencies = ["archipy[behave,redis,postgres,sqlalchemy,fastapi,dependency-injection]", "click>=8"]
 #
 # [tool.uv.sources]
 # archipy = { path = "..", editable = true }
 # archipy-redis = { path = "../packages/redis", editable = true }
+# archipy-postgres = { path = "../packages/postgres", editable = true }
 # ///
 
 """Execute Python examples from the quickstart, tutorials and upgrade guide."""
 
+import logging
 import os
 import re
 import subprocess
@@ -19,18 +21,28 @@ from tempfile import TemporaryDirectory
 from textwrap import dedent
 from uuid import uuid4
 
+logger = logging.getLogger(__name__)
+
+
 QUICKSTART = Path("docs/getting-started/quickstart.md")
 UPGRADE = Path("docs/community/deprecations.md")
-PYTHON_FENCES = re.compile(r"^ *```python\n(.*?)^ *```[ \t]*$", re.MULTILINE | re.DOTALL)
 
 
-def example(page: Path, filename: str) -> str:
-    """Read the fenced Python example identified by its filename comment."""
+def fences(language: str) -> re.Pattern[str]:
+    """Match complete fenced examples, including those nested inside tabs."""
+    return re.compile(rf"^ *```{re.escape(language)}\n(.*?)^ *```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+PYTHON_FENCES = fences("python")
+
+
+def example(page: Path, filename: str, language: str = "python") -> str:
+    """Read the fenced example identified by its filename comment."""
     prefix = f"# {filename}\n"
-    blocks = PYTHON_FENCES.findall(page.read_text(encoding="utf-8"))
+    blocks = fences(language).findall(page.read_text(encoding="utf-8"))
     matches = [block for block in map(dedent, blocks) if block.startswith(prefix)]
     if len(matches) != 1:
-        raise SystemExit(f"{page}: expected one Python example for {filename}")
+        raise SystemExit(f"{page}: expected one example for {filename}")
     return matches[0]
 
 
@@ -119,6 +131,58 @@ def upgrade(directory: Path) -> None:
     )
 
 
+def user_service(directory: Path, dsn: str) -> None:
+    """Run the complete example against a disposable PostgreSQL database and Redis."""
+    page = Path("docs/getting-started/complete_user_example.md")
+    app = directory / "my_app"
+    for block in PYTHON_FENCES.findall(page.read_text(encoding="utf-8")):
+        filename = block.splitlines()[0].removeprefix("# ")
+        if not re.fullmatch(r"(?:\w+/)*\w+\.py", filename):
+            raise SystemExit(f"Expected a relative Python filename in {page}: {filename}")
+        target = (directory if filename == "manage.py" else app) / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(block, encoding="utf-8")
+
+    env = {**os.environ, "PYTHONPATH": str(app), "POSTGRES_SQLALCHEMY__POSTGRES_DSN": dsn}
+    run_python(directory, "manage.py", "init-db", env=env)
+    testing = Path("docs/tutorials/testing_strategy.md")
+    feature = "features/user_management.feature"
+    steps = "features/steps/user_steps.py"
+    (directory / steps).parent.mkdir(parents=True)
+    (directory / steps).write_text(example(testing, steps), encoding="utf-8")
+    (directory / feature).write_text(example(testing, feature, "gherkin"), encoding="utf-8")
+    run_python(directory, "-m", "behave", feature, env={**env, "PYTHONPATH": os.pathsep.join((".", str(app)))})
+    logger.info("Data table scenario passed")
+    run_python(
+        directory,
+        "-c",
+        """from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from manage import create_app
+from archipy.adapters.redis.adapters import RedisAdapter
+
+name = uuid4().hex
+payload = {"username": name, "email": f"{name}@example.org"}
+url = "/api/v1/users/"
+with TestClient(create_app()) as client:
+    created = client.post(url, json=payload)
+    assert created.status_code == 201, created.text
+    user_id = created.json()["id"]
+    cache = RedisAdapter()
+    key = f"user:{user_id}"
+    assert cache.get(key) is None
+    for _ in range(2):
+        result = client.get(url + user_id)
+        assert result.status_code == 200 and result.json() == {"id": user_id, **payload}, result.text
+        assert cache.ttl(key) > 0
+    duplicate = client.post(url, json=payload)
+    assert duplicate.status_code == 409, duplicate.text
+""",
+        env=env,
+    )
+
+
 def main() -> None:
     """Run the docs smoke checks without reusing project or Redis state."""
     with TemporaryDirectory(prefix="archipy-docs-examples-") as directory:
@@ -126,8 +190,18 @@ def main() -> None:
         quickstart(root)
         tutorials(root)
         upgrade(root)
-    print("Quickstart, configuration, Redis and 6.0 upgrade examples passed.")
+        if dsn := os.environ.get("DOCS_POSTGRES_DSN"):
+            user_service(root / "service", dsn)
+            logger.info("User registration, cache and conflict examples passed.")
+    logger.info("Quickstart, configuration, Redis and 6.0 upgrade examples passed.")
 
 
 if __name__ == "__main__":
-    main()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    try:
+        main()
+    except SystemExit as exc:
+        if isinstance(exc.code, str):
+            logger.error("%s", exc.code)
+            raise SystemExit(1) from None
+        raise

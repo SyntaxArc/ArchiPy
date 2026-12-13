@@ -711,6 +711,8 @@ rpt = keycloak.request_rpt(access_token, audience="my-resource-server")
 `authzen_evaluations` answers several in one call.
 
 ```python
+import logging
+
 from archipy.models.dtos.keycloak.authzen_dtos import (
     KeycloakAuthzenActionDTO,
     KeycloakAuthzenEvaluationRequestDTO,
@@ -718,6 +720,7 @@ from archipy.models.dtos.keycloak.authzen_dtos import (
     KeycloakAuthzenSubjectDTO,
 )
 
+logger = logging.getLogger(__name__)
 config = keycloak.get_authzen_configuration()
 decision = keycloak.authzen_evaluation(
     client_access_token,  # a token issued to a client with authorization enabled
@@ -727,7 +730,7 @@ decision = keycloak.authzen_evaluation(
         action=KeycloakAuthzenActionDTO(name="read"),
     ),
 )
-print(decision.decision)
+logger.debug("AuthZEN access granted: %s", decision.decision)
 ```
 
 `authzen_evaluations(token, KeycloakAuthzenEvaluationsRequestDTO(...))` takes the same token and a batch whose top-level

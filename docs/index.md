@@ -47,6 +47,8 @@ uv add archipy
 
 </div>
 
+<button type="button" class="docs-find" hidden>Search documentation</button>
+
 ## Why Use ArchiPy?
 
 - Install each integration as an optional extra.

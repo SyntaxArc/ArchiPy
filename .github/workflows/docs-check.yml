@@ -7,7 +7,7 @@ on:
       - 'docs/**'
       - 'overrides/**'
       - 'zensical.toml'
-      - 'scripts/check_docs.py'
+      - 'scripts/check_docs*.py'
       - 'scripts/smoke_docs.py'
       - 'archipy/**'
       - 'packages/**'
@@ -28,6 +28,15 @@ jobs:
     env:
       UV_PYTHON: ${{ matrix.python-version }}
     services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: docs
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 15
       redis:
         image: redis:8.10.5-alpine
         options: >-
@@ -49,7 +58,7 @@ jobs:
           key: uv-docs-${{ runner.arch }}-${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}
 
       - name: Install dependencies
-        run: uv sync --locked --group docs --extra redis
+        run: uv sync --locked --group docs --extra behave --extra redis --extra postgres --extra sqlalchemy --extra fastapi --extra dependency-injection
 
       - name: Build the docs in strict mode
         env:
@@ -61,7 +70,18 @@ jobs:
         env:
           UV_NO_SYNC: "true"
           REDIS__MASTER_HOST: redis
+          DOCS_POSTGRES_DSN: postgresql+psycopg://postgres:docs@postgres:5432/postgres
         run: make docs-smoke
+
+      - name: Validate documented ArchiPy imports and call signatures
+        if: matrix.python-version == '3.14'
+        run: uv run --locked --all-extras --group docs python scripts/check_docs_api.py
+
+      - name: Check responsive layout, search and navigation
+        if: matrix.python-version == '3.14'
+        run: |
+          uv run --isolated --no-project --with playwright==1.56.0 playwright install --with-deps chromium --only-shell
+          uv run --isolated --no-project --with playwright==1.56.0 python scripts/check_docs_browser.py
 
   docs-check:
     needs: build

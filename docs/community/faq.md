@@ -103,13 +103,13 @@ Pass explicit config objects instead of relying on the global config:
 
 ```python
 from archipy.adapters.postgres.sqlalchemy.adapters import PostgresSQLAlchemyAdapter
-from archipy.configs.base_config import BaseConfig, PostgresSQLAlchemyConfig
+from archipy.configs.config_template import PostgresSQLAlchemyConfig
 
-primary_cfg = PostgresSQLAlchemyConfig(HOST="primary.db", DB_NAME="main_db")
-replica_cfg = PostgresSQLAlchemyConfig(HOST="replica.db", DB_NAME="main_db")
+primary_cfg = PostgresSQLAlchemyConfig(HOST="primary.db", DATABASE="main_db", PORT=5432, USERNAME="app")
+replica_cfg = PostgresSQLAlchemyConfig(HOST="replica.db", DATABASE="main_db", PORT=5432, USERNAME="app")
 
-primary = PostgresSQLAlchemyAdapter(config=primary_cfg)
-replica = PostgresSQLAlchemyAdapter(config=replica_cfg)
+primary = PostgresSQLAlchemyAdapter(orm_config=primary_cfg)
+replica = PostgresSQLAlchemyAdapter(orm_config=replica_cfg)
 ```
 
 ### Why does my adapter raise an ImportError?
@@ -130,8 +130,7 @@ See the [Installation](../getting-started/installation.md) page for the full ext
 ### What is the `mocks.py` file in adapters?
 
 `mocks.py` provides a **test double** — an in-memory implementation of the adapter's port that behaves like the
-real adapter but requires no external service. Use it in unit tests to avoid spinning up Redis, Postgres, or
-Kafka:
+real adapter but requires no external service. Redis ships sync and async doubles. Install `archipy[redis,fakeredis]` for this example:
 
 ```python
 from archipy.adapters.redis.mocks import RedisMock

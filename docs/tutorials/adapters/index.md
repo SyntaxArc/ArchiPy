@@ -7,7 +7,7 @@ description: Overview and index of all ArchiPy adapter tutorials.
 
 Use [SQLite](sqlite.md) for a first transaction without a server, or [Redis](redis.md)
 to try a shared cache. The [adapter reference](../../api_reference/adapters/index.md#submodules)
-lists the extras and settings class for each integration.
+compares sync and async support, test doubles and dependencies. It lists the extras and settings class for each integration.
 
 ## Before you connect
 

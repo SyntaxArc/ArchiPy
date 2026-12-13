@@ -20,11 +20,18 @@ with a typed config, a Redis adapter, and a TTL cache backed by Redis in under f
 > python --version  # must be 3.14+
 > ```
 
+For a disposable local Redis instance, run this in another terminal. Press Ctrl+C there to stop it.
+
+```bash
+docker run --rm -p 127.0.0.1:6379:6379 redis:8-alpine
+```
+
 ## Step 1 — Create the Project
 
 ```bash
 mkdir my_service && cd my_service
-uv init
+uv init --python 3.14
+mkdir -p configs adapters logics
 ```
 
 ## Step 2 — Install ArchiPy

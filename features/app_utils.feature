@@ -364,17 +364,23 @@ Feature: App Utilities
     And the uvicorn arguments leave out "forwarded_allow_ips"
     And no deprecation warning is raised
 
-  Scenario: A UVICORN setting overrides the Uvicorn default
+  Scenario: FastAPI and Uvicorn settings configure the documented server
     Given a configuration built from:
       """
       {
+        "FASTAPI": {
+          "SERVE_PORT": 8000
+        },
         "UVICORN": {
+          "TIMEOUT_GRACEFUL_SHUTDOWN": 25,
           "TIMEOUT_KEEP_ALIVE": 30
         }
       }
       """
     When the uvicorn arguments are built
     Then the uvicorn argument "timeout_keep_alive" is 30
+    And the uvicorn argument "timeout_graceful_shutdown" is 25
+    And the uvicorn argument "port" is 8000
     And no deprecation warning is raised
 
   Scenario: Grouped UVICORN settings reach the uvicorn arguments
