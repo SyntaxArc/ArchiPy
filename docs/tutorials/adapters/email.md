@@ -5,13 +5,15 @@ description: Practical examples for using the ArchiPy email adapter.
 
 # Email Adapter Tutorial
 
-This page demonstrates how to use ArchiPy's email adapter for sending emails with proper error
-handling and logging.
+Send a plain-text message to a test mailbox and check that your SMTP server accepted it.
+You’ll need a development SMTP server and a sender address it permits.
 
 ## Installation
 
+The SMTP adapter ships in the core package.
+
 ```bash
-uv add "archipy[email]"
+uv add archipy
 ```
 
 ## Configuration
@@ -20,24 +22,19 @@ Configure the email adapter via environment variables or an `EmailConfig` object
 
 ### Environment Variables
 
-!!! warning
-    Keep `EMAIL__PASSWORD` out of source control. Load it from the environment or a secrets store.
-
-!!! note
-    `EMAIL__POOL__CONNECTION_TIMEOUT` defaults to `30` seconds. Pooled connections idle longer than
-    `EMAIL__POOL__CONNECTION_REFRESH_SECONDS` are reconnected.
+Put these values in a local `.env` file and replace the example host and address.
+For authenticated SMTP, supply both `EMAIL__USERNAME` and `EMAIL__PASSWORD` through the process environment.
+Set `EMAIL__TLS__CA_FILE` only if you need a custom CA bundle.
 
 ```bash
 EMAIL__SMTP_SERVER=smtp.example.com
 EMAIL__SMTP_PORT=587
-EMAIL__USERNAME=your-username
-EMAIL__PASSWORD=your-password
 EMAIL__POOL__SIZE=5  # at least 1
 EMAIL__FROM_ADDRESS=noreply@example.org  # defaults to USERNAME; set it when USERNAME is not an address
 EMAIL__POOL__CONNECTION_TIMEOUT=30  # seconds, greater than 0
 EMAIL__POOL__CONNECTION_REFRESH_SECONDS=300  # reconnect pooled connections idle longer than this
 EMAIL__TLS__MODE=starttls  # starttls (default), implicit or none
-EMAIL__TLS__CA_FILE=/etc/ssl/smtp-ca.pem  # optional CA bundle that verifies the server
+# EMAIL__TLS__CA_FILE=/etc/ssl/smtp-ca.pem  # optional CA bundle that verifies the server
 ```
 
 ### Transport Security
@@ -58,77 +55,60 @@ Set `USERNAME` and `PASSWORD` together. SMTP authentication requires either `sta
 
 ### Direct Configuration
 
+To configure a single adapter, pass `config` explicitly. This example uses a server that accepts
+unauthenticated mail over STARTTLS.
+
 ```python
+from archipy.adapters.email.adapters import EmailAdapter
 from archipy.configs.config_template import EmailConfig
 
 config = EmailConfig(
     SMTP_SERVER="smtp.example.com",
     SMTP_PORT=587,
-    USERNAME="your-username",
-    PASSWORD="your-password",  # noqa: S106
+    FROM_ADDRESS="noreply@example.org",
 )
+email_adapter = EmailAdapter(config=config)
 ```
 
 ## Basic Usage
 
 ### Initializing the Adapter
 
-```python
-import logging
-
-from archipy.adapters.email.adapters import EmailAdapter
-from archipy.models.errors import ConfigurationError
-
-# Configure logging
-logger = logging.getLogger(__name__)
-
-# Use global configuration (reads from BaseConfig.global_config().EMAIL)
-try:
-    email_adapter = EmailAdapter()
-except ConfigurationError as e:
-    logger.error(f"Failed to configure email adapter: {e}")
-    raise
-else:
-    logger.info("Email adapter configured successfully")
-
-# Or pass a custom config
-from archipy.configs.config_template import EmailConfig
-
-custom_config = EmailConfig(
-    SMTP_SERVER="smtp.example.com",
-    SMTP_PORT=587,
-    USERNAME="your-username",
-    PASSWORD="your-password",  # noqa: S106
-)
-email_adapter = EmailAdapter(config=custom_config)
-```
+The default constructor reads `BaseConfig.global_config().EMAIL`. Register settings once before
+creating the adapter. A configuration error here can indicate that only one credential was supplied.
 
 ### Sending Simple Emails
 
+Save the following as `send_demo.py` and replace the recipient with your test mailbox.
+
 ```python
+# send_demo.py
 import logging
 
 from archipy.adapters.email.adapters import EmailAdapter
-from archipy.models.errors import ConfigurationError
+from archipy.configs.base_config import BaseConfig
+from archipy.models.errors import UnavailableError
 
-# Configure logging
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
-
+BaseConfig.set_global(BaseConfig())
 email_adapter = EmailAdapter()
 
-# Send a plain-text email
 try:
     email_adapter.send_email(
         to_email="recipient@example.com",
-        subject="Test Email",
-        body="This is a test email from ArchiPy",
+        subject="ArchiPy SMTP check",
+        body="This message came from the email tutorial.",
     )
-except UnavailableError as e:
-    logger.error(f"Failed to send email: {e}")
+except UnavailableError:
+    logger.error("SMTP send failed")
     raise
 else:
-    logger.info("Email sent successfully")
+    logger.info("SMTP server accepted the message")
 ```
+
+Run `uv run python send_demo.py` once. Check the server log or test mailbox for `ArchiPy SMTP check`.
+An SMTP acknowledgement does not guarantee inbox delivery. The next examples assume the same global setup.
 
 ### Sending Emails with CC and BCC
 
@@ -136,7 +116,7 @@ else:
 import logging
 
 from archipy.adapters.email.adapters import EmailAdapter
-from archipy.models.errors import ConfigurationError
+from archipy.models.errors import UnavailableError
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -165,7 +145,7 @@ else:
 import logging
 
 from archipy.adapters.email.adapters import EmailAdapter
-from archipy.models.errors import ConfigurationError
+from archipy.models.errors import UnavailableError
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -229,6 +209,9 @@ else:
 
 ## Integration with FastAPI
 
+Install `archipy[fastapi]`. Use a synchronous route for the blocking SMTP call.
+Restrict who can call this endpoint and which recipients they can contact before exposing it.
+
 ```python
 import logging
 
@@ -254,7 +237,7 @@ class EmailRequest(BaseModel):
 
 
 @app.post("/send-email")
-async def send_email(email_request: EmailRequest) -> dict[str, str]:
+def send_email(email_request: EmailRequest) -> dict[str, str]:
     """Send an email via API endpoint.
 
     Args:
@@ -291,7 +274,6 @@ async def send_email(email_request: EmailRequest) -> dict[str, str]:
 import logging
 
 from archipy.adapters.email.adapters import EmailAdapter
-from archipy.configs.config_template import EmailConfig
 from archipy.models.errors import ConfigurationError, InvalidArgumentError, UnavailableError
 
 # Configure logging
@@ -365,7 +347,7 @@ rejections are not retried. A header that cannot be encoded (for example a subje
 ### URL Attachments
 
 URL attachments accept `http` and `https` only, are downloaded with the `EMAIL__ATTACHMENTS__URL_TIMEOUT`
-timeout, and stop once `ATTACHMENT_MAX_SIZE` is exceeded. Set `EMAIL__ATTACHMENTS__URL_ALLOWED_HOSTS` when the
+timeout, and stop once `EMAIL__ATTACHMENTS__MAX_SIZE` is exceeded. Set `EMAIL__ATTACHMENTS__URL_ALLOWED_HOSTS` when the
 URL can come from user input, to avoid server-side request forgery.
 
 ## See Also

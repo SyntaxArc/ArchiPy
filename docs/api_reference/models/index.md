@@ -1,5 +1,5 @@
 ---
-title: Models Overview
+title: Models
 description: Overview of ArchiPy domain model layer including entities, DTOs, errors, and types.
 ---
 

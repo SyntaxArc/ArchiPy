@@ -13,51 +13,48 @@ adapters.
 Foundational type definitions and base enumerations shared across the application.
 
 ::: archipy.models.types.base_types
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Email Types
 
 Enumeration of email content types and delivery classifications.
 
 ::: archipy.models.types.email_types
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Language Type
 
 Enumeration of supported language codes for internationalisation.
 
 ::: archipy.models.types.language_type
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Sort Order Type
 
 Enumeration of sort order directions (ascending, descending).
 
 ::: archipy.models.types.sort_order_type
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Time Interval Unit Type
 
 Enumeration of time interval units (seconds, minutes, hours, days) used in scheduling and rate limiting.
 
 ::: archipy.models.types.time_interval_unit_type
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## RediSearch Types
 
 Enumerations for RediSearch index document types, vector algorithms, and distance metrics.
 
 ::: archipy.models.types.redis_search_types
-options:
-show_root_toc_entry: false
-heading_level: 3
+
+## Identity and ownership
+
+[Keycloak guards](../adapters/keycloak.md#auth-guards) distinguish the actor making a request from the user or
+organization that owns a resource.
+
+::: archipy.models.types.actor_type
+
+::: archipy.models.types.owner_type
+
+::: archipy.models.types.keycloak_token_types
+
+## Persian digits
+
+::: archipy.models.types.persian_digit_type

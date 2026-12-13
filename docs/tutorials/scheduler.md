@@ -12,10 +12,10 @@ APScheduler directly and combine it with ArchiPy pieces (config, logging, the Fa
 ## Installation
 
 ```bash
-uv add "archipy[scheduler]"
+uv add "archipy[scheduler,fastapi]"
 ```
 
-The extra pins `apscheduler>=3.11.3` (the 3.x API shown below).
+The example uses the APScheduler 3.x API with FastAPI. For jobs outside FastAPI, install only `archipy[scheduler]`.
 
 ## What ArchiPy provides
 
@@ -28,7 +28,7 @@ The extra pins `apscheduler>=3.11.3` (the 3.x API shown below).
 
 ## Basic Usage
 
-Run an `AsyncIOScheduler` inside the FastAPI lifespan, so it starts and stops with the app:
+Save this as `jobs.py`. The FastAPI lifespan starts and stops the scheduler.
 
 ```python
 import logging
@@ -70,12 +70,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         scheduler.shutdown(wait=True)
 
 
-config = BaseConfig.global_config()
+config = BaseConfig(APP_NAME="jobs")
+BaseConfig.set_global(config)
 app = AppUtils.create_fastapi_app(config, lifespan=lifespan)
 ```
 
-`AppUtils.create_fastapi_app` wraps your lifespan so OpenTelemetry flushes on exit; your lifespan keeps running as
-written.
+Start one worker with `uv run uvicorn jobs:app`. The first run is scheduled five minutes after startup.
+For a quick check, change `minutes=5` to `seconds=5` and add `logging.basicConfig(level=logging.INFO)`
+before creating the scheduler. Look for `Cleaning expired sessions`. Stop the worker with Ctrl+C.
+
+[`AppUtils.create_fastapi_app`](../api_reference/helpers/utils.md#app-utils) wraps your lifespan to flush
+OpenTelemetry when the application exits.
 
 ## Job Errors
 

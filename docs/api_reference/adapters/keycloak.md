@@ -8,11 +8,10 @@ description: API reference for the Keycloak adapter ports and adapters.
 The `keycloak` adapter provides integration with Keycloak for identity and access management, including token
 validation, user management, and role-based access control.
 
-!!! note "Private layout"
-    Only `ports`, `adapters` and `auth` are public API. The per-resource mixins in `_resources/`, the protocol mixins
-    in `_protocols/`, and the modules `_base`, `_connection` and `_type_aliases` are private and may change without
-    notice. Every method they define is reachable through `KeycloakPort`, `AsyncKeycloakPort`, `KeycloakAdapter` and
-    `AsyncKeycloakAdapter`.
+> **Note:** Import from `ports`, `adapters` and `auth`. The resource and protocol mixins are private.
+> The sync and async ports and adapters expose their public methods.
+
+[Keycloak tutorial](../../tutorials/adapters/keycloak.md) · [`KeycloakConfig`](../configs.md#archipy.configs.config_template.KeycloakConfig)
 
 ## Ports
 
@@ -20,7 +19,6 @@ Abstract port interface defining the Keycloak adapter contract.
 
 ::: archipy.adapters.keycloak.ports
     options:
-      heading_level: 3
       show_source: false
 
 ## Adapters
@@ -29,14 +27,13 @@ Concrete Keycloak adapter wrapping the Keycloak REST API for authentication and 
 
 ::: archipy.adapters.keycloak.adapters
     options:
-      heading_level: 3
       show_source: false
 
 ## Auth Guards
 
 FastAPI dependencies and gRPC decorators that authenticate a bearer token against Keycloak and check roles,
 permissions and resource ownership. Both guards populate typed organization details from authenticated UserInfo in the auth context.
-`require_organization` overrides `KeycloakConfig.REQUIRE_ORGANIZATION`, which defaults to False.
+`require_organization` overrides `KeycloakConfig.TOKEN_VALIDATION.REQUIRE_ORGANIZATION`, which defaults to False.
 
 `resolve_owner(context)` returns an immutable `OwnerDTO` with `owner_uuid` and `OwnerType.USER` or `OwnerType.ORGANIZATION`.
 Only the matching `user` (`KeycloakUserInfoDTO`) or `organization` (`KeycloakOrganizationClaimDTO`) field is populated.
@@ -50,5 +47,4 @@ See [resource ownership](../../tutorials/adapters/keycloak.md#resource-ownership
 
 ::: archipy.adapters.keycloak.auth
     options:
-      heading_level: 3
       show_source: false

@@ -5,29 +5,40 @@ description: API reference for ArchiPy configuration classes and settings.
 
 # Configs
 
+Use [`BaseConfig`](#base-config) to load settings and [configuration templates](#config-templates) to configure
+one component directly. The [configuration tutorial](../tutorials/config_management.md) includes a runnable
+example and the [source priority order](../tutorials/config_management.md#priority-order).
+
 ## Overview
 
-The configs module provides tools for standardised configuration management and injection, supporting consistent setup
-across services like databases, Redis, and email.
+| Settings | Fields on `BaseConfig` |
+|---|---|
+| [Databases](#database-configs) | `SQLALCHEMY`, `POSTGRES_SQLALCHEMY`, `MYSQL_SQLALCHEMY`, `SQLITE_SQLALCHEMY`, `STARROCKS_SQLALCHEMY`, `SCYLLADB` |
+| [Search](#search-analytics-configs) | `ELASTIC` |
+| [Services](#service-configs) | `REDIS`, `KAFKA`, `EMAIL`, `MINIO`, `KEYCLOAK`, `PYDANTIC_AI`, `VAULT`, `TEMPORAL` |
+| [Web and RPC](#web-framework-configs) | `FASTAPI`, `UVICORN`, `GRPC_RATE_LIMIT`, `GRPC` |
+| [Observability](#observability-configs) | `OTEL` |
+| [Payments](#payment-configs) | `PARSIAN_SHAPARAK`, `SAMAN_SHAPARAK` |
+| [Application](#application-configs) | `AUTH`, `FILE`, `DATETIME`, `PAGINATION` |
+| [Environment](#environment-type) | `ENVIRONMENT` |
 
 ## Quick Start
+
+`set_global()` calls `customize()` before registering the instance. Calling `global_config()` before
+registration raises `AssertionError`.
 
 ```python
 from archipy.configs.base_config import BaseConfig
 
-class AppConfig(BaseConfig):
-    # APP_NAME is built-in; override the default None for this service
-    APP_NAME: str = "MyService"
-    DEBUG: bool = False
-    DB_HOST: str = "localhost"
-    DB_PORT: int = 5432
+config = BaseConfig(APP_NAME="catalog")
+BaseConfig.set_global(config)
+current = BaseConfig.global_config()
 ```
 
 ## Nested Settings
 
-Related settings live in nested groups of a section, for example `REDIS.TLS`, `VAULT.APPROLE`, or `AUTH.JWT`. Groups
-reject unknown keys, and every switch is named `IS_ENABLED`. Set them in code, or with the `__` delimiter in the
-environment:
+Use the exact field names and join nested keys with `__` in the environment. Empty values are ignored.
+For example, the following settings configure `REDIS.TLS` and two other nested groups.
 
 ```bash
 REDIS__TLS__IS_ENABLED=true
@@ -35,6 +46,8 @@ REDIS__TLS__CA_CERTS=/certs/ca.pem
 VAULT__APPROLE__ROLE_ID=my-role
 AUTH__JWT__ISSUER=my-service
 ```
+
+The equivalent Redis template accepts a dictionary for the `TLS` group.
 
 ```python
 from archipy.configs.config_template import RedisConfig
@@ -44,117 +57,95 @@ RedisConfig(TLS={"IS_ENABLED": True, "CA_CERTS": "/certs/ca.pem"})
 
 See the [6.0 upgrade guide](../community/deprecations.md#configuration) for the former flat field names.
 
-Grouped sections: `VAULT`, `SCYLLADB`, `TEMPORAL`, `REDIS`, `ELASTIC`, `SQLALCHEMY` (`POOL`, `COUNT_CACHE`), `AUTH`,
-`KEYCLOAK`, `EMAIL`, `GRPC` (`TLS`, `STUB_TLS`), `KAFKA` (`SASL`, `SSL`), and `FASTAPI` (`CORS`, `GZIP`,
-`TRUSTED_HOST`, `HTTPS_REDIRECT`).
-
 ## API Stability
 
-| Component         | Status    | Notes            |
-|-------------------|-----------|------------------|
-| BaseConfig        | 🟢 Stable | Production-ready |
-| Config Templates  | 🟢 Stable | Production-ready |
-| Environment Types | 🟢 Stable | Production-ready |
+`BaseConfig`, the configuration templates and `EnvironmentType` are stable APIs.
 
 ## Core Classes
 
 ### BaseConfig {#base-config}
 
-The main configuration class that provides environment variable support, type validation, and global configuration
-access.
-
-**Key Features:**
-
-- Environment variable support
-- Type validation
-- Global configuration access
-- Nested configuration support
+`APP_NAME` supplies defaults for `OTEL.SERVICE_NAME`, `FASTAPI.PROJECT_NAME`, `AUTH.JWT.ISSUER`
+and `TEMPORAL.CLIENT_IDENTITY`. An explicit service identity takes precedence.
 
 ::: archipy.configs.base_config
-options:
-show_root_toc_entry: false
-heading_level: 3
-members_order: alphabetical
+    options:
+      heading_level: 4
+      members: [BaseConfig]
 
 ## Config Templates {#config-templates}
 
-For practical examples, see the [Configuration Management Guide](../tutorials/config_management.md).
+Import these classes from `archipy.configs.config_template`. Each template validates the fields for one section.
 
 ### Database Configs
 
 ::: archipy.configs.config_template.SQLAlchemyConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.PostgresSQLAlchemyConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.MySQLSQLAlchemyConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.SQLiteSQLAlchemyConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.StarRocksSQLAlchemyConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.ScyllaDBConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ### Search & Analytics Configs
 
 ::: archipy.configs.config_template.ElasticsearchConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ### Service Configs
 
 ::: archipy.configs.config_template.RedisConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
+
+::: archipy.configs.config_template.RedisMode
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.KafkaConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.EmailConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.MinioConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.KeycloakConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.PydanticAIConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.VaultConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
+
+::: archipy.configs.config_template.TemporalConfig
+    options:
+      heading_level: 4
 
 ### Web Framework Configs
 
@@ -172,76 +163,71 @@ FASTAPI__FORM_LIMITS__MAX_PART_SIZE=65536
 ```
 
 ::: archipy.configs.config_template.FastAPIConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.UvicornConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.GrpcRateLimitConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.GrpcConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ### Observability Configs
 
 ::: archipy.configs.config_template.OpentelemetryConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
+
+::: archipy.configs.config_template.OtelLogsExporter
+    options:
+      heading_level: 4
+
+::: archipy.configs.config_template.OtelMetricsExporter
+    options:
+      heading_level: 4
+
+::: archipy.configs.config_template.OtelSampler
+    options:
+      heading_level: 4
 
 ### Payment Configs
 
 ::: archipy.configs.config_template.ParsianShaparakConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
+
+::: archipy.configs.config_template.SamanShaparakConfig
+    options:
+      heading_level: 4
 
 ### Application Configs
 
 ::: archipy.configs.config_template.AuthConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.FileConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.DatetimeConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ::: archipy.configs.config_template.PaginationConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
-
-::: archipy.configs.config_template.TemporalConfig
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ## Environment Type
 
 ::: archipy.configs.environment_type
-options:
-show_root_toc_entry: false
-heading_level: 3
-show_bases: true
 
 ## Source Code
 
-📁 Location: `archipy/configs/`
-
-🔗 [Browse Source](https://github.com/SyntaxArc/ArchiPy/tree/master/archipy/configs)
+[Browse the configuration package](https://github.com/SyntaxArc/ArchiPy/tree/master/archipy/configs)

@@ -172,7 +172,7 @@ logger.info(f"Result: {result}")  # Output: Result: 4950
 
 ## Cache Decorator
 
-The TTL cache decorator caches function results with automatic expiration.
+Install `archipy[cache]`. See [Caching](../cache.md) for a runnable example with invalidation and per-instance caches.
 
 ```python
 import logging
@@ -338,13 +338,20 @@ For a second database of the **same** type, give it its own config and its own r
 decorator:
 
 ```python
+import os
+
 from archipy.adapters.base.sqlalchemy.atomic import postgres_sqlalchemy_atomic
 from archipy.adapters.postgres.sqlalchemy.adapters import PostgresSQLAlchemyAdapter
 from archipy.adapters.postgres.sqlalchemy.session_manager_registry import PostgresSessionManagerRegistry
 from archipy.adapters.postgres.sqlalchemy.session_managers import PostgresSQlAlchemySessionManager
 from archipy.configs.config_template import PostgresSQLAlchemyConfig
 
-analytics_config = PostgresSQLAlchemyConfig(HOST="analytics.internal", DATABASE="analytics", USERNAME="app", PASSWORD="...")
+analytics_config = PostgresSQLAlchemyConfig(
+    HOST="analytics.internal",
+    DATABASE="analytics",
+    USERNAME="app",
+    PASSWORD=os.environ["ANALYTICS_PASSWORD"],
+)
 
 
 class AnalyticsRegistry(PostgresSessionManagerRegistry):

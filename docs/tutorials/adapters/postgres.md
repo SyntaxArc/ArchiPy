@@ -11,12 +11,12 @@ configuration, CRUD, transactions, filtering, pagination, async patterns, and te
 ## Installation
 
 ```bash
-uv add "archipy[postgres]"
+uv add "archipy[postgres,sqlalchemy]"
 ```
 
-!!! tip
-    The PostgreSQL adapter is an optional extra. Install it alongside any ORM extras you need, for example
-    `archipy[postgres]`.
+The `postgres` extra supplies the driver and adapter. The examples also use SQLAlchemy.
+For async sessions, install `archipy[postgres,sqlalchemy-async]`. Use a development database where
+your account can create tables.
 
 ## Configuration
 
@@ -24,16 +24,16 @@ Configure the adapter via environment variables or a `PostgresSQLAlchemyConfig` 
 
 ### Environment Variables
 
+Put the non-sensitive settings below in `.env`. Supply `POSTGRES_SQLALCHEMY__PASSWORD` separately
+through the process environment or a secret store. You can also supply a full
+`POSTGRES_SQLALCHEMY__POSTGRES_DSN`. Explicit connection fields take precedence over DSN values.
+
 ```bash
 # Individual fields
 POSTGRES_SQLALCHEMY__HOST=localhost
 POSTGRES_SQLALCHEMY__PORT=5432
 POSTGRES_SQLALCHEMY__DATABASE=mydb
 POSTGRES_SQLALCHEMY__USERNAME=myuser
-POSTGRES_SQLALCHEMY__PASSWORD=secret
-
-# Or provide a full DSN (the adapter will parse the components automatically)
-POSTGRES_SQLALCHEMY__POSTGRES_DSN=postgresql+psycopg://myuser:secret@localhost:5432/mydb
 
 # Connection pool
 POSTGRES_SQLALCHEMY__POOL__SIZE=20
@@ -87,10 +87,12 @@ The statement and lock timeouts are sent as the libpq `options` string (`-c stat
 
 ```python
 import logging
+import os
+
+from pydantic import ValidationError
 
 from archipy.configs.config_template import PostgresSQLAlchemyConfig
 from archipy.models.errors import ConfigurationError
-from pydantic import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -100,27 +102,29 @@ try:
         PORT=5432,
         DATABASE="mydb",
         USERNAME="myuser",
-        PASSWORD="secret",
+        PASSWORD=os.environ["POSTGRES_SQLALCHEMY__PASSWORD"],
         # Pool settings
         POOL={"SIZE": 20, "MAX_OVERFLOW": 5, "TIMEOUT": 30, "RECYCLE_SECONDS": 600, "USE_LIFO": True, "PRE_PING": True},
         # Isolation level
         ISOLATION_LEVEL="REPEATABLE READ",
     )
 except ValidationError as e:
-    logger.error(f"Invalid PostgreSQL configuration: {e}")
+    logger.error("Invalid PostgreSQL configuration")
     raise ConfigurationError() from e
 else:
     logger.info("PostgreSQL configuration created successfully")
 ```
 
-DSN-style configuration also works — the adapter automatically parses and back-fills the individual fields:
+For a DSN, load the URL from the environment. Avoid logging the URL or any validation inputs.
 
 ```python
+import os
+
 from archipy.configs.config_template import PostgresSQLAlchemyConfig
 
 # DSN is parsed and individual fields (HOST, PORT, DATABASE, etc.) are populated
 pg_config = PostgresSQLAlchemyConfig(
-    POSTGRES_DSN="postgresql+psycopg://myuser:secret@localhost:5432/mydb"
+    POSTGRES_DSN=os.environ["POSTGRES_SQLALCHEMY__POSTGRES_DSN"],
 )
 ```
 
@@ -130,7 +134,7 @@ pg_config = PostgresSQLAlchemyConfig(
 from uuid import uuid4
 
 from sqlalchemy import Column, ForeignKey, String, Text, Uuid
-from sqlalchemy.orm import Synonym, relationship
+from sqlalchemy.orm import Mapped, Synonym, relationship
 
 from archipy.models.entities.sqlalchemy.base_entities import (
     BaseEntity,
@@ -152,7 +156,7 @@ class User(UpdatableEntity):
     email = Column(String(255), unique=True, nullable=False)
     full_name = Column(String(255), nullable=True)
 
-    posts: list["Post"] = relationship("Post", back_populates="author")
+    posts: Mapped[list["Post"]] = relationship("Post", back_populates="author")
 
 
 class Post(DeletableEntity):
@@ -167,40 +171,22 @@ class Post(DeletableEntity):
     content = Column(Text, nullable=False)
     author_id = Column(ForeignKey("users.uuid"), nullable=False)
 
-    author: User = relationship("User", back_populates="posts")
+    author: Mapped[User] = relationship("User", back_populates="posts")
 ```
 
 ## Basic Usage
 
 ### Synchronous Adapter
 
+Keep the entity definitions and these snippets in the same module. Register your settings
+before creating the adapter. The adapter already includes filtering, sorting and pagination.
+
 ```python
-import logging
-
-from archipy.adapters.base.sqlalchemy.adapters import (
-    SQLAlchemyFilterMixin,
-    SQLAlchemyPaginationMixin,
-    SQLAlchemySortMixin,
-)
 from archipy.adapters.postgres.sqlalchemy.adapters import PostgresSQLAlchemyAdapter
-from archipy.models.errors import DatabaseConnectionError, DatabaseQueryError
+from archipy.configs.base_config import BaseConfig
 
-logger = logging.getLogger(__name__)
-
-
-class UserPostgresAdapter(PostgresSQLAlchemyAdapter, SQLAlchemyFilterMixin, SQLAlchemyPaginationMixin,
-                          SQLAlchemySortMixin):
-    """PostgreSQL adapter with filter, pagination, and sort query capabilities for the User domain."""
-
-
-# Uses global config (BaseConfig.global_config().POSTGRES_SQLALCHEMY)
-try:
-    adapter = UserPostgresAdapter()
-except (DatabaseConnectionError, DatabaseQueryError) as e:
-    logger.error(f"Failed to create PostgreSQL adapter: {e}")
-    raise
-else:
-    logger.info("PostgreSQL adapter initialised")
+BaseConfig.set_global(BaseConfig())
+adapter = PostgresSQLAlchemyAdapter()
 ```
 
 To use a custom config instead of the global one:
@@ -505,7 +491,7 @@ from archipy.adapters.postgres.sqlalchemy.adapters import PostgresSQLAlchemyAdap
 from archipy.models.dtos.pagination_dto import PaginationDTO
 from archipy.models.dtos.sort_dto import SortDTO
 from archipy.models.errors import DatabaseQueryError
-from archipy.models.types.base_types import SortOrderType
+from archipy.models.types.sort_order_type import SortOrderType
 
 logger = logging.getLogger(__name__)
 
@@ -536,7 +522,7 @@ def search_users(
         base_query = base_query.where(User.full_name.ilike(f"%{search_term}%"))
 
     pagination = PaginationDTO(page=page, page_size=page_size)
-    sort_info = SortDTO(field=User.username, order=SortOrderType.ASCENDING)
+    sort_info = SortDTO(column="username", order=SortOrderType.ASCENDING)
 
     try:
         users, total = adapter.execute_search_query(
@@ -774,7 +760,7 @@ from archipy.adapters.base.sqlalchemy.ports import SQLAlchemyPort
 from archipy.models.dtos.pagination_dto import PaginationDTO
 from archipy.models.dtos.sort_dto import SortDTO
 from archipy.models.errors import DatabaseQueryError, NotFoundError
-from archipy.models.types.base_types import SortOrderType
+from archipy.models.types.sort_order_type import SortOrderType
 
 logger = logging.getLogger(__name__)
 
@@ -864,7 +850,7 @@ class UserRepository:
             DatabaseQueryError: If the query fails.
         """
         pagination = PaginationDTO(page=page, page_size=page_size)
-        sort_info = SortDTO(field=User.username, order=SortOrderType.ASCENDING)
+        sort_info = SortDTO(column="username", order=SortOrderType.ASCENDING)
         try:
             return self._adapter.execute_search_query(
                 entity=User,
@@ -878,14 +864,22 @@ class UserRepository:
 
 
 # Usage
+from archipy.adapters.base.sqlalchemy.atomic import postgres_sqlalchemy_atomic
+
 repo = UserRepository(PostgresSQLAlchemyAdapter())
 
-user = repo.save(User(username="alice", email="alice@example.com"))
-found = repo.get(user.uuid)
-logger.info(f"Found: {found.username}")
 
-users, total = repo.list_paginated(page=1, page_size=10)
-logger.info(f"Total users: {total}")
+@postgres_sqlalchemy_atomic
+def save_and_lookup() -> None:
+    """Save a user and read the row inside the same transaction."""
+    user = repo.save(User(username="alice", email="alice@example.com"))
+    found = repo.get(user.uuid)
+    logger.info("Found %s", found.username)
+    users, total = repo.list_paginated(page=1, page_size=10)
+    logger.info("Page size %s, total %s", len(users), total)
+
+
+save_and_lookup()
 ```
 
 ## Connection Pool Tuning
@@ -894,9 +888,11 @@ The default pool settings work for most applications, but you can tune them for 
 
 !!! warning
     Do not hold a session open during slow external calls. Each open session keeps a pooled connection, and once the
-    pool and its overflow are used up, new requests wait up to `POOL_TIMEOUT` seconds (default `30`) and then fail.
+    pool and its overflow are used up, new requests wait up to `POOL.TIMEOUT` seconds (default `30`) and then fail.
 
 ```python
+import os
+
 from archipy.configs.config_template import PostgresSQLAlchemyConfig
 
 # High-concurrency web API
@@ -905,13 +901,15 @@ api_config = PostgresSQLAlchemyConfig(
     PORT=5432,
     DATABASE="mydb",
     USERNAME="myuser",
-    PASSWORD="secret",
-    POOL={"SIZE": 20, "MAX_OVERFLOW": 10, "TIMEOUT": 5, "RECYCLE_SECONDS": 300, "PRE_PING": True, "USE_LIFO": True},  # Keep 20 persistent connections open
-      # Allow up to 10 additional overflow connections
-      # Fail fast if pool is exhausted (5 s)
-      # Recycle connections every 5 min (avoids stale TCP)
-      # Validate connections before use
-      # LIFO: reuse warm connections, keep cold ones idle
+    PASSWORD=os.environ["POSTGRES_SQLALCHEMY__PASSWORD"],
+    POOL={
+        "SIZE": 20,  # Keep 20 persistent connections open
+        "MAX_OVERFLOW": 10,  # Allow up to 10 additional overflow connections
+        "TIMEOUT": 5,  # Fail fast if pool is exhausted (5 s)
+        "RECYCLE_SECONDS": 300,  # Recycle connections every 5 min (avoids stale TCP)
+        "PRE_PING": True,  # Validate connections before use
+        "USE_LIFO": True,  # LIFO: reuse warm connections, keep cold ones idle
+    },
 )
 
 # Batch/worker process — smaller pool
@@ -920,7 +918,7 @@ worker_config = PostgresSQLAlchemyConfig(
     PORT=5432,
     DATABASE="mydb",
     USERNAME="myuser",
-    PASSWORD="secret",
+    PASSWORD=os.environ["POSTGRES_SQLALCHEMY__PASSWORD"],
     POOL={"SIZE": 5, "MAX_OVERFLOW": 2, "TIMEOUT": 30},
 )
 ```
@@ -953,12 +951,12 @@ loaded attributes readable after the commit.
 
 - Increase `POOL.SIZE` and/or `POOL.MAX_OVERFLOW`.
 - Reduce transaction scope — avoid holding sessions open during slow external calls.
-- Reduce `POOL_TIMEOUT` to fail fast and surface exhaustion early rather than queuing indefinitely.
+- Reduce `POOL.TIMEOUT` to fail fast and surface exhaustion early rather than queuing indefinitely.
 
 ### Stale connections (`OperationalError: server closed the connection`)
 
-- Enable `POOL_PRE_PING=True` (the default) — SQLAlchemy will test each connection before issuing it.
-- Reduce `POOL_RECYCLE_SECONDS` below any server or firewall idle-connection timeout (e.g., set to `300` if your load
+- Enable `POOL.PRE_PING=True` (the default) — SQLAlchemy will test each connection before issuing it.
+- Reduce `POOL.RECYCLE_SECONDS` below any server or firewall idle-connection timeout (e.g., set to `300` if your load
   balancer drops connections idle for more than 5 minutes).
 
 ### Slow queries visible in logs

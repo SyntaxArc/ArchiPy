@@ -1,12 +1,13 @@
 ---
-title: Helpers Overview
+title: Helpers
 description: Overview of ArchiPy helper utilities including decorators, interceptors, metaclasses, and utils.
 ---
 
 # Helpers
 
-The `helpers` module provides pure utility functions, decorators, interceptors, and metaclasses that support common
-development patterns across the application. All helpers are free of direct external I/O and database calls.
+Import general-purpose decorators from `archipy.helpers.decorators`. Utility classes live in individual
+modules such as `archipy.helpers.utils.app_utils`. See [helper tutorials](../../tutorials/helpers/index.md)
+for examples and required extras.
 
 ## Submodules
 
@@ -14,7 +15,7 @@ development patterns across the application. All helpers are free of direct exte
 |---------------------------------|-----------------------------------------------------------------------------|
 | [Decorators](decorators.md)     | Function and class decorators for retry, caching, timing, tracing, and more |
 | [Errors](errors.md)             | Error capture, validation formatting and FastAPI / gRPC error handling     |
-| [Interceptors](interceptors.md) | Cross-cutting concern handlers for FastAPI and gRPC                         |
+| [Interceptors](interceptors.md) | gRPC client and server bases and Redis-backed rate limiting                         |
 | [Metaclasses](metaclasses.md)   | Python metaclass utilities                                                  |
 | [Utils](utils.md)               | General-purpose utility classes for common operations                       |
 

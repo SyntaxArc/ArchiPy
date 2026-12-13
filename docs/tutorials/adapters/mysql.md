@@ -11,11 +11,11 @@ Python 3.14 type hints.
 ## Installation
 
 ```bash
-uv add "archipy[mysql]"
+uv add "archipy[mysql,sqlalchemy]"
 ```
 
-!!! tip
-    For async support, also install `archipy[mysql-async,sqlalchemy-async]`.
+For the async example, install `archipy[mysql-async]`. Use a development database where
+your account can create tables. Supply `MYSQL_SQLALCHEMY__PASSWORD` through the process environment.
 
 ## Configuration
 
@@ -30,8 +30,7 @@ Configure the MySQL adapter via environment variables or a `MySQLSQLAlchemyConfi
 ```bash
 MYSQL_SQLALCHEMY__HOST=localhost
 MYSQL_SQLALCHEMY__PORT=3306
-MYSQL_SQLALCHEMY__USERNAME=root
-MYSQL_SQLALCHEMY__PASSWORD=password
+MYSQL_SQLALCHEMY__USERNAME=app
 MYSQL_SQLALCHEMY__DATABASE=app_db
 MYSQL_SQLALCHEMY__POOL__SIZE=20
 MYSQL_SQLALCHEMY__ECHO=false
@@ -76,18 +75,23 @@ The connect, read and write timeouts are driver options. The statement and lock 
 ### Direct Configuration
 
 ```python
+import os
+
 from archipy.configs.config_template import MySQLSQLAlchemyConfig
 
 config = MySQLSQLAlchemyConfig(
     HOST="localhost",
     PORT=3306,
-    USERNAME="root",
-    PASSWORD="password",
+    USERNAME="app",
+    PASSWORD=os.environ["MYSQL_SQLALCHEMY__PASSWORD"],
     DATABASE="app_db",
 )
 ```
 
 ## Basic Usage
+
+Save the connection settings in `.env` for the default adapter. To use the direct configuration
+above, pass `orm_config=config` to the adapter constructor.
 
 ```python
 import logging
@@ -97,6 +101,7 @@ from sqlalchemy import Column, String, Uuid
 from sqlalchemy.orm import Synonym
 
 from archipy.adapters.mysql.sqlalchemy.adapters import MySQLSQLAlchemyAdapter
+from archipy.configs.base_config import BaseConfig
 from archipy.models.entities.sqlalchemy.base_entities import BaseEntity
 from archipy.models.errors import DatabaseConnectionError, DatabaseQueryError
 
@@ -116,6 +121,7 @@ class User(BaseEntity):
 
 
 # Create adapter
+BaseConfig.set_global(BaseConfig())
 try:
     adapter = MySQLSQLAlchemyAdapter()
 except DatabaseConnectionError as e:

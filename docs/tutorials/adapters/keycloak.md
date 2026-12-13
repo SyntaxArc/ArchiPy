@@ -30,7 +30,6 @@ Configure the Keycloak adapter via environment variables or a `KeycloakConfig` o
 KEYCLOAK__SERVER_URL=https://keycloak.example.com
 KEYCLOAK__REALM_NAME=my-realm
 KEYCLOAK__CLIENT_ID=my-client
-KEYCLOAK__CLIENT_SECRET_KEY=client-secret
 KEYCLOAK__TLS__VERIFY_SSL=true  # true, false, or the path of a CA bundle for a private CA
 KEYCLOAK__TIMEOUT=10  # seconds, fractions allowed (2.5)
 KEYCLOAK__TOKEN_VALIDATION__REQUIRE_ORGANIZATION=false  # guards allow personal and wildcard organization contexts by default
@@ -53,10 +52,10 @@ previous behaviour.
 
 | Setting            | Default | Meaning                                                                          |
 |--------------------|---------|----------------------------------------------------------------------------------|
-| `VERIFY_SSL`       | `true`  | `true`/`false`, or a CA bundle path to verify the server against                 |
+| `TLS.VERIFY_SSL`       | `true`  | `true`/`false`, or a CA bundle path to verify the server against                 |
 | `TIMEOUT`          | `10`    | Request timeout in seconds, fractions allowed                                    |
-| `CLIENT_CERT_FILE` | none    | Client certificate (PEM) for mutual TLS; a combined cert and key file needs no key |
-| `CLIENT_KEY_FILE`  | none    | Private key of `CLIENT_CERT_FILE` (requires `CLIENT_CERT_FILE`)                  |
+| `TLS.CLIENT_CERT_FILE` | none    | Client certificate (PEM) for mutual TLS; a combined cert and key file needs no key |
+| `TLS.CLIENT_KEY_FILE`  | none    | Private key of `TLS.CLIENT_CERT_FILE` (requires `TLS.CLIENT_CERT_FILE`)                  |
 | `MAX_RETRIES`      | `1`     | Total times a request to Keycloak is retried                                     |
 | `POOL_MAXSIZE`     | none    | Maximum connections kept in the pool                                             |
 | `PROXIES`          | none    | Proxy URL by URL pattern, e.g. `{"https://": "http://proxy:3128"}`               |
@@ -78,13 +77,15 @@ KEYCLOAK__CUSTOM_HEADERS='{"X-Tenant": "acme"}'
 ### Direct Configuration
 
 ```python
+import os
+
 from archipy.configs.config_template import KeycloakConfig
 
 config = KeycloakConfig(
     SERVER_URL="https://keycloak.example.com",
     REALM_NAME="my-realm",
     CLIENT_ID="my-client",
-    CLIENT_SECRET_KEY="client-secret",  # noqa: S105
+    CLIENT_SECRET_KEY=os.environ["KEYCLOAK__CLIENT_SECRET_KEY"],
     TLS={"VERIFY_SSL": True},
     TIMEOUT=10,
 )
@@ -97,12 +98,16 @@ standard request-response flows and the asynchronous adapter with `async/await` 
 
 ### Synchronous Adapter
 
-The synchronous adapter provides a blocking API for Keycloak operations.
+Use a development realm. Supply `KEYCLOAK__CLIENT_SECRET_KEY` and the test account’s
+`DEMO_USERNAME` and `DEMO_PASSWORD` through the process environment.
+The user management examples also need `DEMO_INITIAL_PASSWORD` and `DEMO_NEW_PASSWORD`.
 
 ```python
 import logging
+import os
 
 from archipy.adapters.keycloak.adapters import KeycloakAdapter
+from archipy.configs.base_config import BaseConfig
 from archipy.configs.config_template import KeycloakConfig
 from archipy.models.dtos.keycloak.user_dtos import KeycloakCredentialRequestDTO, KeycloakUserRequestDTO
 from archipy.models.errors import (
@@ -117,6 +122,7 @@ from archipy.models.errors import (
 logger = logging.getLogger(__name__)
 
 # Using global configuration
+BaseConfig.set_global(BaseConfig())
 keycloak = KeycloakAdapter()
 
 # Or with custom configuration
@@ -124,14 +130,14 @@ custom_config = KeycloakConfig(
     SERVER_URL="https://keycloak.example.com",
     REALM_NAME="another-realm",
     CLIENT_ID="another-client",
-    CLIENT_SECRET_KEY="client-secret",  # noqa: S105
+    CLIENT_SECRET_KEY=os.environ["KEYCLOAK__CLIENT_SECRET_KEY"],
 )
-keycloak = KeycloakAdapter(custom_config)
+other_realm = KeycloakAdapter(custom_config)
 
 # Authentication
 try:
     # Get token with username/password
-    token = keycloak.get_token("username", "password")
+    token = keycloak.get_token(os.environ["DEMO_USERNAME"], os.environ["DEMO_PASSWORD"])
 except InvalidCredentialsError as e:
     logger.error(f"Authentication failed: {e}")
     raise
@@ -221,7 +227,7 @@ try:
         first_name="New",
         last_name="User",
         credentials=[
-            KeycloakCredentialRequestDTO(type="password", value="initial-password", temporary=True),
+            KeycloakCredentialRequestDTO(type="password", value=os.environ["DEMO_INITIAL_PASSWORD"], temporary=True),
         ],
     )
     user_id = keycloak.create_user(user_data)
@@ -245,7 +251,7 @@ else:
 
 try:
     # Reset password
-    keycloak.reset_password(user_id, "new-password", temporary=True)
+    keycloak.reset_password(user_id, os.environ["DEMO_NEW_PASSWORD"], temporary=True)
 except (ResourceNotFoundError, PermissionDeniedError, InternalError) as e:
     logger.error(f"Failed to reset password: {e}")
     raise
@@ -377,8 +383,10 @@ The asynchronous adapter provides a non-blocking API using `async/await` syntax:
 ```python
 import asyncio
 import logging
+import os
 
 from archipy.adapters.keycloak.adapters import AsyncKeycloakAdapter
+from archipy.configs.base_config import BaseConfig
 from archipy.models.dtos.keycloak.user_dtos import KeycloakUserRequestDTO
 from archipy.models.errors import (
     InternalError,
@@ -393,11 +401,12 @@ logger = logging.getLogger(__name__)
 
 async def main() -> None:
     # Initialize with global config
+    BaseConfig.set_global(BaseConfig())
     keycloak = AsyncKeycloakAdapter()
 
     try:
         # Get token
-        token = await keycloak.get_token("username", "password")
+        token = await keycloak.get_token(os.environ["DEMO_USERNAME"], os.environ["DEMO_PASSWORD"])
         access_token = token.access_token
     except InvalidCredentialsError as e:
         logger.error(f"Authentication failed: {e}")

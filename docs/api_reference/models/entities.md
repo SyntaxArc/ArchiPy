@@ -5,15 +5,12 @@ description: API reference for ArchiPy domain model entities.
 
 # Entities
 
-The `models/entities` subpackage contains SQLAlchemy ORM base entity classes that all domain entities in an ArchiPy
-application should inherit from.
+`BaseEntity` supplies `created_at`. Each concrete entity declares its own primary key and exposes it
+as `pk_uuid` using `sqlalchemy.orm.Synonym`. See the [SQLite example](../../tutorials/adapters/sqlite.md#basic-usage)
+for a working model.
 
 ## Base Entities
 
-Base SQLAlchemy entity providing common columns (id, created_at, updated_at) and ORM configuration shared by all domain
-entities.
+Use `UpdatableEntity` for `updated_at` or `DeletableEntity` for the `is_deleted` flag.
 
 ::: archipy.models.entities.sqlalchemy.base_entities
-options:
-show_root_toc_entry: false
-heading_level: 3

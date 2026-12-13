@@ -38,9 +38,9 @@ TEMPORAL__WORKER__GRACEFUL_SHUTDOWN_SECONDS=30
 TEMPORAL__WORKER__MAX_CACHED_WORKFLOWS=1000
 TEMPORAL__WORKER__DEBUG_MODE=false
 TEMPORAL__WORKER__DISABLE_EAGER_ACTIVITY_EXECUTION=false
-TEMPORAL__TLS__CA_CERT=/path/to/ca.crt
-TEMPORAL__TLS__CLIENT_CERT=/path/to/client.crt
-TEMPORAL__TLS__CLIENT_KEY=/path/to/client.key
+# TEMPORAL__TLS__CA_CERT=/path/to/ca.crt
+# TEMPORAL__TLS__CLIENT_CERT=/path/to/client.crt
+# TEMPORAL__TLS__CLIENT_KEY=/path/to/client.key
 TEMPORAL__WORKFLOW__EXECUTION_TIMEOUT=300
 TEMPORAL__WORKFLOW__RUN_TIMEOUT=60
 TEMPORAL__ACTIVITY__START_TO_CLOSE_TIMEOUT=30
@@ -54,14 +54,14 @@ TEMPORAL__RETRY__INITIAL_INTERVAL=1
     `TEMPORAL__API_KEY` is for Temporal Cloud authentication. Local dev servers ignore it.
 
 !!! warning
-    Set `TLS_CLIENT_CERT` and `TLS_CLIENT_KEY` together for mutual TLS; one without the other is rejected with an
-    `InvalidArgumentError`. `TLS_CA_CERT` alone gives server-only TLS, and `TLS_SERVER_NAME` overrides the name the
-    certificate is checked against. TLS turns on by itself with `API_KEY`; `TLS_ENABLED` forces it on or off. Keep
+    Set `TLS.CLIENT_CERT` and `TLS.CLIENT_KEY` together for mutual TLS; one without the other is rejected with an
+    `InvalidArgumentError`. `TLS.CA_CERT` alone gives server-only TLS, and `TLS.SERVER_NAME` overrides the name the
+    certificate is checked against. TLS turns on by itself with `API_KEY`; `TLS.IS_ENABLED` forces it on or off. Keep
     `TEMPORAL__API_KEY` and the key file out of source control.
 
 !!! warning
-    The config validates the timeouts. When both are set, `WORKFLOW_RUN_TIMEOUT` must not exceed
-    `WORKFLOW_EXECUTION_TIMEOUT`, and `KEEP_ALIVE_TIMEOUT_MS` must be lower than `KEEP_ALIVE_INTERVAL_MS`. Both workflow
+    The config validates the timeouts. When both are set, `WORKFLOW.RUN_TIMEOUT` must not exceed
+    `WORKFLOW.EXECUTION_TIMEOUT`, and `KEEP_ALIVE.TIMEOUT_MS` must be lower than `KEEP_ALIVE.INTERVAL_MS`. Both workflow
     timeouts default to unbounded; set them only for workflows that must give up.
     Otherwise creating the config raises an `InvalidArgumentError`.
 
@@ -72,15 +72,15 @@ TEMPORAL__RETRY__INITIAL_INTERVAL=1
 | `CLIENT_IDENTITY`                         | Client identity visible on the Temporal server  | `None`       |
 | `API_KEY`                                 | Temporal Cloud API key                          | `None`       |
 | `LAZY_CONNECT`                            | Defer connection until first client use         | `false`      |
-| `KEEP_ALIVE_INTERVAL_MS`                  | gRPC keep-alive ping interval                   | `30000`      |
-| `KEEP_ALIVE_TIMEOUT_MS`                   | gRPC keep-alive timeout                         | `15000`      |
-| `CLIENT_RPC_RETRY_*`                      | Client-side RPC retry backoff                   | SDK defaults |
-| `WORKER_GRACEFUL_SHUTDOWN_SECONDS`        | Worker shutdown grace period                    | `30`         |
-| `WORKER_MAX_CACHED_WORKFLOWS`             | In-memory workflow cache size                   | `1000`       |
-| `WORKER_DEBUG_MODE`                       | Enable workflow sandbox debug mode              | `false`      |
-| `WORKER_DISABLE_EAGER_ACTIVITY_EXECUTION` | Disable eager activity execution                | `false`      |
-| `RETRY_INITIAL_INTERVAL`                  | Initial workflow/activity retry delay (seconds) | `1`          |
-| `RETRY_NON_RETRYABLE_ERROR_TYPES`         | Error types excluded from retries               | `None`       |
+| `KEEP_ALIVE.INTERVAL_MS`                  | gRPC keep-alive ping interval                   | `30000`      |
+| `KEEP_ALIVE.TIMEOUT_MS`                   | gRPC keep-alive timeout                         | `15000`      |
+| `CLIENT_RETRY.*`                      | Client-side RPC retry backoff                   | SDK defaults |
+| `WORKER.GRACEFUL_SHUTDOWN_SECONDS`        | Worker shutdown grace period                    | `30`         |
+| `WORKER.MAX_CACHED_WORKFLOWS`             | In-memory workflow cache size                   | `1000`       |
+| `WORKER.DEBUG_MODE`                       | Enable workflow sandbox debug mode              | `false`      |
+| `WORKER.DISABLE_EAGER_ACTIVITY_EXECUTION` | Disable eager activity execution                | `false`      |
+| `RETRY.INITIAL_INTERVAL`                  | Initial workflow/activity retry delay (seconds) | `1`          |
+| `RETRY.NON_RETRYABLE_ERROR_TYPES`         | Error types excluded from retries               | `None`       |
 
 ### Direct Configuration
 
@@ -92,7 +92,15 @@ config = TemporalConfig(
     PORT=7233,
     NAMESPACE="default",
     TASK_QUEUE="my-task-queue",
-    WORKFLOW={"EXECUTION_TIMEOUT": 300, "RUN_TIMEOUT": 60}, ACTIVITY={"START_TO_CLOSE_TIMEOUT": 30}, RETRY={"MAXIMUM_ATTEMPTS": 3, "BACKOFF_COEFFICIENT": 2.0, "MAXIMUM_INTERVAL": 60, "INITIAL_INTERVAL": 1}, WORKER={"DEBUG_MODE": False},
+    WORKFLOW={"EXECUTION_TIMEOUT": 300, "RUN_TIMEOUT": 60},
+    ACTIVITY={"START_TO_CLOSE_TIMEOUT": 30},
+    RETRY={
+        "MAXIMUM_ATTEMPTS": 3,
+        "BACKOFF_COEFFICIENT": 2.0,
+        "MAXIMUM_INTERVAL": 60,
+        "INITIAL_INTERVAL": 1,
+    },
+    WORKER={"DEBUG_MODE": False},
     CLIENT_IDENTITY="my-service-client",
 )
 ```
@@ -304,7 +312,7 @@ class ChildWorkflow(BaseWorkflow[dict, str]):
 ## Using Atomic Activities
 
 !!! warning
-    Activities are retried according to the retry policy (`RETRY_MAXIMUM_ATTEMPTS`, default `3`). Write them so that
+    Activities are retried according to the retry policy (`RETRY.MAXIMUM_ATTEMPTS`, default `3`). Write them so that
     running more than once is safe, for example by checking for an existing record before creating one.
 
 Activities can use atomic transactions for database operations:
@@ -436,7 +444,7 @@ callable, or by its class-qualified name.
 ## Async Operations with Workers
 
 !!! note
-    On shutdown the worker waits up to `WORKER_GRACEFUL_SHUTDOWN_SECONDS` (default `30`) for running tasks to finish.
+    On shutdown the worker waits up to `WORKER.GRACEFUL_SHUTDOWN_SECONDS` (default `30`) for running tasks to finish.
 
 ```python
 import asyncio

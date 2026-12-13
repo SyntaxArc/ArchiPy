@@ -5,37 +5,45 @@ description: Practical examples for using the ArchiPy Redis adapter, including c
 
 # Redis Adapter Tutorial
 
-This guide demonstrates how to use the ArchiPy Redis adapter for common caching,
-key-value storage, and RediSearch (full-text, vector KNN, vector range, hybrid search, and cluster indexes).
+Write a temporary key, check its value and expiry, then delete it. Run the sync or async example
+against a development Redis server. The [search examples](#redisearch) also require Redis Search.
 
 ## Installation
-
-First, ensure you have the Redis dependencies installed:
 
 ```bash
 uv add "archipy[redis]"
 ```
 
-!!! tip
-    The Redis adapter is an optional extra. Install only when Redis support is needed.
+This installs the Python client and ArchiPy adapter. If you need a local server, start one with
+Docker in a second terminal. Stop it with Ctrl+C when finished.
+
+```bash
+docker run --rm -p 127.0.0.1:6379:6379 redis:8-alpine
+```
 
 ## Configuration
 
-Configure Redis via environment variables or a `RedisConfig` object.
+The examples use the defaults for a standalone Redis server at `localhost:6379`.
+Skip to [Basic Usage](#basic-usage) if you started the local container.
 
 ### Environment Variables
+
+For a different server, put the connection settings in a local `.env` file or export them before
+starting Python. Supply `REDIS__PASSWORD` through your environment or a secret store if required.
 
 ```bash
 REDIS__MASTER_HOST=localhost
 REDIS__PORT=6379
-REDIS__PASSWORD=your-password
 REDIS__DATABASE=0
 REDIS__MAX_CONNECTIONS=50
 ```
 
 ### Direct Configuration
 
+To configure just one client, pass `redis_config` to its constructor.
+
 ```python
+from archipy.adapters.redis.adapters import RedisAdapter
 from archipy.configs.config_template import RedisConfig
 
 config = RedisConfig(
@@ -44,6 +52,8 @@ config = RedisConfig(
     PASSWORD=None,
     DATABASE=0,
 )
+with RedisAdapter(redis_config=config) as redis:
+    redis.ping()
 ```
 
 ### TLS and ACL users
@@ -52,15 +62,14 @@ Managed Redis often requires TLS and an ACL user. The settings apply to standalo
 
 ```bash
 REDIS__USERNAME=app-user
-REDIS__PASSWORD=your-password
 REDIS__TLS__IS_ENABLED=true
 REDIS__TLS__CA_CERTS=/certs/ca.pem
-REDIS__TLS__CERTFILE=/certs/client.pem   # mTLS only, requires SSL_KEYFILE
+REDIS__TLS__CERTFILE=/certs/client.pem   # mTLS only, requires TLS.KEYFILE
 REDIS__TLS__KEYFILE=/certs/client.key
 REDIS__TLS__CHECK_HOSTNAME=true
 ```
 
-`SSL_CERTFILE` and `SSL_KEYFILE` must be set together. `SSL_CA_CERTS` and `SSL_CERTFILE` require `SSL=true`.
+`TLS.CERTFILE` and `TLS.KEYFILE` must be set together. `TLS.CA_CERTS` and `TLS.CERTFILE` require `TLS.IS_ENABLED=true`.
 In sentinel mode the TLS settings also apply to the sentinel nodes.
 
 In sentinel mode `DATABASE` and `HEALTH_CHECK_INTERVAL` also apply to the master and replica connections. Earlier
@@ -77,13 +86,13 @@ REDIS__RETRY__BACKOFF_CAP=0.512   # maximum delay in seconds
 REDIS__RETRY__ON_TIMEOUT=true     # also retry on socket timeouts
 REDIS__SOCKET_KEEPALIVE=true     # detect dead peers behind NAT
 REDIS__CLIENT_NAME=my-service    # shown in CLIENT LIST
-REDIS__SENTINEL__USERNAME=sentinel-user  # sentinel ACL user, used with SENTINEL_PASSWORD
+REDIS__SENTINEL__USERNAME=sentinel-user  # sentinel ACL user, used with SENTINEL.PASSWORD
 ```
 
-`RETRY_ON_TIMEOUT` adds `TimeoutError` to the retried errors. The backoff settings take effect once `RETRY_ATTEMPTS` is set.
+`RETRY.ON_TIMEOUT` adds `TimeoutError` to the retried errors. The backoff settings take effect once `RETRY.ATTEMPTS` is set.
 
-`PASSWORD` and `SENTINEL_PASSWORD` are hidden from the config `repr`. A warning is logged when a password is set without
-`SSL` or when `SSL_CHECK_HOSTNAME` is disabled. `SENTINEL_NODES` entries must be `host:port` and `CLUSTER_NODES` ports
+`PASSWORD` and `SENTINEL.PASSWORD` are hidden from the config `repr`. A warning is logged when a password is set without
+`TLS.IS_ENABLED` or when `TLS.CHECK_HOSTNAME` is disabled. `SENTINEL.NODES` entries must be `host:port` and `CLUSTER.NODES` ports
 must be numeric; malformed entries raise `ConfigurationError`.
 
 ### Protocol negotiation, Unix sockets, and cluster refresh
@@ -98,96 +107,81 @@ error-triggered cluster topology refreshes. The redis-py default applies when th
 
 ## Basic Usage
 
+Save the example for your client using the filename in its first line. Each run uses a unique key with a 60-second expiry.
+The context manager closes the client even if an operation fails.
+
 === "Sync"
 
     ```python
+    # redis_demo.py
     import logging
+    from uuid import uuid4
 
     from archipy.adapters.redis.adapters import RedisAdapter
-    from archipy.models.errors import CacheError
+    from archipy.configs.base_config import BaseConfig
 
-    # Configure logging
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     logger = logging.getLogger(__name__)
+    BaseConfig.set_global(BaseConfig())
 
-    try:
-        # Uses global config (BaseConfig.global_config().REDIS)
-        redis = RedisAdapter()
-
-        # Set and get values
-        redis.set("user:123:name", "John Doe")
-        name = redis.get("user:123:name")
-        logger.info(f"User name: {name}")
-
-        # Set with expiration (ex = seconds)
-        redis.set("session:456", "active", ex=3600)
-
-        # Delete a key
-        redis.delete("user:123:name")
-
-        # Check if key exists
-        if redis.exists("session:456"):
-            logger.info("Session exists")
-    except CacheError as e:
-        logger.error(f"Redis operation failed: {e}")
-        raise
-    ```
-
-    To use a custom config instead of the global one:
-
-    ```python
-    from archipy.adapters.redis.adapters import RedisAdapter
-    from archipy.configs.config_template import RedisConfig
-
-    custom_config = RedisConfig(MASTER_HOST="redis.internal", PORT=6379)
-    redis = RedisAdapter(redis_config=custom_config)
+    key = f"tutorial:{uuid4().hex}"
+    with RedisAdapter() as redis:
+        redis.set(key, "ready", ex=60)
+        logger.info("Value %s", redis.get(key))
+        logger.info("TTL %s", redis.ttl(key))
+        redis.delete(key)
+        logger.info("After deletion %s", redis.get(key))
     ```
 
 === "Async"
 
     ```python
+    # async_redis_demo.py
     import asyncio
     import logging
+    from uuid import uuid4
 
     from archipy.adapters.redis.adapters import AsyncRedisAdapter
-    from archipy.models.errors import CacheError
+    from archipy.configs.base_config import BaseConfig
 
-    # Configure logging
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     logger = logging.getLogger(__name__)
 
 
     async def main() -> None:
-        try:
-            redis = AsyncRedisAdapter()
-
-            # Async operations
-            await redis.set("counter", "1")
-            await redis.incrby("counter")  # Increment by 1
-            count = await redis.get("counter")
-            logger.info(f"Counter: {count}")
-        except CacheError as e:
-            logger.error(f"Redis operation failed: {e}")
-            raise
+        """Check a short-lived Redis key and remove it."""
+        BaseConfig.set_global(BaseConfig())
+        key = f"tutorial:{uuid4().hex}"
+        async with AsyncRedisAdapter() as redis:
+            await redis.set(key, "ready", ex=60)
+            logger.info("Value %s", await redis.get(key))
+            logger.info("TTL %s", await redis.ttl(key))
+            await redis.delete(key)
+            logger.info("After deletion %s", await redis.get(key))
 
 
     asyncio.run(main())
     ```
 
+Run `uv run python redis_demo.py` for the sync client or `uv run python async_redis_demo.py`
+for the async client.
+
+Expect a positive TTL of at most 60 seconds. A missing key returns `None`.
+
+```text
+Value ready
+TTL 60
+After deletion None
+```
+
+If the connection fails, check `REDIS__MASTER_HOST` and `REDIS__PORT` from the process running the script.
+A containerized application needs the Redis service address on its own network.
+Later snippets assume you have already called `BaseConfig.set_global(BaseConfig())`.
+
 ### Closing the adapter
 
-Call `close()` (or `await close()` on the async adapter) when you are done. It closes the write, read-only and RediSearch
-clients and their connection pools. Both adapters also work as context managers:
-
-```python
-from archipy.adapters.redis.adapters import AsyncRedisAdapter, RedisAdapter
-
-with RedisAdapter() as redis:
-    redis.set("key", "value")
-
-
-async def run() -> None:
-    async with AsyncRedisAdapter() as redis:
-        await redis.set("key", "value")
-```
+Outside a context manager, call `close()` or `await close()` to release the write, read-only and
+RediSearch clients and their connection pools.
 
 Sentinel adapters close their data clients and Sentinel discovery pools when the adapter closes. Async standalone
 and cluster clients use redis-py’s automatic RESP3 maintenance notifications on supported deployments.
@@ -226,7 +220,11 @@ routing. The async cluster adapter accepts an `AsyncMetadataResolver` for routin
 
 ### Function Result Caching
 
+This example uses JSON-compatible arguments and results. A stable digest lets separate workers
+look up the same arguments. Include the tenant or user ID in the arguments for scoped data.
+
 ```python
+import hashlib
 import json
 import logging
 import time
@@ -259,19 +257,25 @@ def cache_result(key_prefix: str, ttl: int = 300) -> Callable[[T], T]:
     def decorator(func: T) -> T:
         @wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            cache_key = f"{key_prefix}:{func.__name__}:{hash(str(args) + str(kwargs))}"
+            payload = json.dumps([args, kwargs], sort_keys=True, separators=(",", ":"))
+            digest = hashlib.sha256(payload.encode()).hexdigest()
+            cache_key = f"{key_prefix}:{func.__module__}:{func.__qualname__}:{digest}"
 
             try:
                 cached = redis.get(cache_key)
-                if cached:
-                    return json.loads(cached)
-
-                result = func(*args, **kwargs)
-                redis.set(cache_key, json.dumps(result), ex=ttl)
-                return result
-            except CacheError as e:
-                logger.warning(f"Redis error, falling back to direct call: {e}")
+            except CacheError:
+                logger.warning("Cache read failed")
                 return func(*args, **kwargs)
+
+            if cached is not None:
+                return json.loads(cached)
+
+            result = func(*args, **kwargs)
+            try:
+                redis.set(cache_key, json.dumps(result), ex=ttl)
+            except CacheError:
+                logger.warning("Cache write failed")
+            return result
 
         return cast(T, wrapper)
 
@@ -1089,7 +1093,7 @@ else:
 
 ## Testing
 
-Test Redis code against a real Redis started by `testcontainers` (tag the feature `@needs-redis`; the image comes from
+In the ArchiPy repository, test Redis code against a real Redis started by `testcontainers` (tag the feature `@needs-redis`; the image comes from
 `REDIS__IMAGE` in `.env.test`). `RedisMock` and `fakeredis` are secondary options for logic-only scenarios; they do
 not reproduce every command. A cluster-mode `RedisMock` answers `cluster_info`, `cluster_nodes`,
 `cluster_slots` and the CRC16 `cluster_key_slot`, so cluster logic can be tested without a cluster. See [BDD Testing](../testing_strategy.md).

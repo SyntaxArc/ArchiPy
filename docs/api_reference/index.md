@@ -5,7 +5,19 @@ description: Public ArchiPy APIs by package, including adapters, configuration, 
 
 # API Reference
 
-Find public classes, functions, and types by package. For a working example, use the [Tutorials](../tutorials/index.md).
+Look up a signature, return type or exception by Python module. The heading above each group gives the import
+path. For setup and runnable examples, start with the [tutorials](../tutorials/index.md).
+
+## Common lookups
+
+| Symbol | Related API |
+|---|---|
+| [`BaseConfig.set_global`](configs.md#archipy.configs.base_config.BaseConfig.set_global) | [Configuration templates](configs.md#config-templates) |
+| [`RedisAdapter`](adapters/redis.md#archipy.adapters.redis.adapters.RedisAdapter) | [Async client](adapters/redis.md#archipy.adapters.redis.adapters.AsyncRedisAdapter) and [search handles](adapters/redis.md#search-adapters) |
+| [`execute_search_query`](adapters/base.md#archipy.adapters.base.sqlalchemy.sync_adapter.BaseSQLAlchemyAdapter.execute_search_query) | [Pagination](models/dtos.md#pagination-dto), [sorting](models/dtos.md#sort-dto) and [totals](models/dtos.md#search-output-dto) |
+| [`AppUtils`](helpers/utils.md#archipy.helpers.utils.app_utils.AppUtils) | [FastAPI and gRPC settings](configs.md#web-framework-configs) |
+| [`ttl_cache`](helpers/decorators.md#archipy.helpers.decorators.ttl_caching.ttl_cache) | [Cache invalidation](helpers/decorators.md#archipy.helpers.decorators.ttl_caching.CachedFunction.clear_cache) |
+| [`BaseError`](models/errors.md#base-error) | [FastAPI responses](helpers/errors.md#fastapi) and [gRPC status codes](helpers/errors.md#grpc) |
 
 ## Core Modules
 

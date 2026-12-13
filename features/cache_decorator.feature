@@ -77,10 +77,13 @@ Feature: TTL Cache Decorator
       | False        | 0,1,mut  |
       | True         | 0,1      |
 
-  Scenario: Clear cache functionality
+  Scenario: Clearing a warm cache forces the next call to recompute the result
     Given a function decorated with ttl_cache
     When I call the function with argument 5
     Then the function should be executed
+    When I call the function again with argument 5
+    Then the function should not be executed again
+    And the result should be 10
     When I clear the cache
     And I call the function with argument 5
     Then the function should be executed again

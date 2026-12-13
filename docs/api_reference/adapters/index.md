@@ -1,40 +1,43 @@
 ---
-title: Adapters Overview
+title: Adapters
 description: Overview of all available ArchiPy adapter integrations.
 ---
 
 # Adapters
 
-The `adapters` module provides concrete implementations of external system integrations following the Ports & Adapters
-pattern. Each adapter directory exposes a `ports.py` (abstract interface) and an `adapters.py` (concrete
-implementation).
+The `archipy.adapters` namespace contains **ports** (contracts) and **adapters** (implementations).
+Database adapters share the [SQLAlchemy ports](base.md#ports). Redis also ships [test doubles](redis.md#mocks).
+See the [adapter tutorials](../../tutorials/adapters/index.md) for connection setup and examples.
 
 ## Submodules
 
-| Adapter                                 | Description                                                          |
-|-----------------------------------------|----------------------------------------------------------------------|
-| [Base SQLAlchemy](base.md)              | Shared SQLAlchemy session management and base CRUD adapter           |
-| [Redis](redis.md)                       | Redis cache, pub/sub, and RediSearch adapter                         |
-| [PostgreSQL](postgres.md)               | PostgreSQL database adapter via SQLAlchemy                           |
-| [MySQL](mysql.md)                       | MySQL database adapter via SQLAlchemy                                |
-| [SQLite](sqlite.md)                     | SQLite database adapter via SQLAlchemy                               |
-| [StarRocks](starrocks.md)               | StarRocks analytical database adapter via SQLAlchemy                 |
-| [Kafka](kafka.md)                       | Apache Kafka message streaming adapter                               |
-| [Keycloak](keycloak.md)                 | Keycloak identity and access management adapter                      |
-| [MinIO](minio.md)                       | MinIO object storage adapter                                         |
-| [ScyllaDB](scylladb.md)                 | ScyllaDB/Cassandra wide-column store adapter                         |
-| [Elasticsearch](elasticsearch.md)       | Elasticsearch search engine adapter                                  |
-| [Temporal](temporal.md)                 | Temporal workflow orchestration adapter                              |
-| [Vault](vault.md)                       | HashiCorp Vault secrets, leases, and transit adapter                 |
-| [Email](email.md)                       | Email service adapter                                                |
-| [Payment Gateways](payment_gateways.md) | Internet payment gateway adapters (Parsian Shaparak, Saman Shaparak) |
+A comma joins extras in a single install, as in `uv add "archipy[postgres,sqlalchemy]"`.
+The `aiosqlite` extra includes both SQLite adapters. See [Installation](../../getting-started/installation.md)
+for dependency details.
+
+| API | Extras for `archipy[...]` | Settings class |
+|---|---|---|
+| [Base SQLAlchemy](base.md) | `sqlalchemy` or `sqlalchemy-async` (async) | [`SQLAlchemyConfig`](../configs.md#archipy.configs.config_template.SQLAlchemyConfig) |
+| [Redis](redis.md) | `redis` | [`RedisConfig`](../configs.md#archipy.configs.config_template.RedisConfig) |
+| [PostgreSQL](postgres.md) | `postgres,sqlalchemy` or `postgres,sqlalchemy-async` (async) | [`PostgresSQLAlchemyConfig`](../configs.md#archipy.configs.config_template.PostgresSQLAlchemyConfig) |
+| [MySQL](mysql.md) | `mysql,sqlalchemy` or `mysql-async` (async) | [`MySQLSQLAlchemyConfig`](../configs.md#archipy.configs.config_template.MySQLSQLAlchemyConfig) |
+| [SQLite](sqlite.md) | `aiosqlite` | [`SQLiteSQLAlchemyConfig`](../configs.md#archipy.configs.config_template.SQLiteSQLAlchemyConfig) |
+| [StarRocks](starrocks.md) | `starrocks,sqlalchemy` or `starrocks-async` (async) | [`StarRocksSQLAlchemyConfig`](../configs.md#archipy.configs.config_template.StarRocksSQLAlchemyConfig) |
+| [Kafka](kafka.md) | `kafka` | [`KafkaConfig`](../configs.md#archipy.configs.config_template.KafkaConfig) |
+| [Keycloak](keycloak.md) | `keycloak` | [`KeycloakConfig`](../configs.md#archipy.configs.config_template.KeycloakConfig) |
+| [MinIO](minio.md) | `minio` | [`MinioConfig`](../configs.md#archipy.configs.config_template.MinioConfig) |
+| [ScyllaDB](scylladb.md) | `scylladb` | [`ScyllaDBConfig`](../configs.md#archipy.configs.config_template.ScyllaDBConfig) |
+| [Elasticsearch](elasticsearch.md) | `elasticsearch` or `elasticsearch-async` (async) | [`ElasticsearchConfig`](../configs.md#archipy.configs.config_template.ElasticsearchConfig) |
+| [Temporal](temporal.md) | `temporalio` | [`TemporalConfig`](../configs.md#archipy.configs.config_template.TemporalConfig) |
+| [Vault](vault.md) | `vault` | [`VaultConfig`](../configs.md#archipy.configs.config_template.VaultConfig) |
+| [Email](email.md) | Core package | [`EmailConfig`](../configs.md#archipy.configs.config_template.EmailConfig) |
+| [Payment gateways](payment_gateways.md) | `parsian-ipg`, `parsian-ipg-async` or `saman-ipg` | [`ParsianShaparakConfig`](../configs.md#archipy.configs.config_template.ParsianShaparakConfig) or [`SamanShaparakConfig`](../configs.md#archipy.configs.config_template.SamanShaparakConfig) |
 
 ## Source Code
 
-📁 Location: `archipy/adapters/` (core: `base`, `email`) and `packages/<name>/archipy/adapters/<name>/` (one installable
-package per adapter)
-
-🔗 [Browse Source](https://github.com/SyntaxArc/ArchiPy/tree/master/archipy/adapters)
+The [core package](https://github.com/SyntaxArc/ArchiPy/tree/master/archipy/adapters) contains the SQLAlchemy
+base and email adapter. [Workspace packages](https://github.com/SyntaxArc/ArchiPy/tree/master/packages)
+supply the other integrations under the same Python namespace.
 
 ## API Stability
 

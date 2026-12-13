@@ -9,86 +9,62 @@ The `helpers/utils` subpackage provides utility classes with static methods for 
 handling, string manipulation, file I/O, JWT tokens, passwords, TOTP, Keycloak integration, OpenTelemetry, and
 application-level utilities.
 
+[Utility examples](../../tutorials/helpers/utils.md)
+
 ## Base Utils
 
 Base utility class providing foundational helpers shared across other utility classes.
 
 ::: archipy.helpers.utils.base_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## App Utils
 
-Application-level utilities for runtime environment inspection and process management.
+`AppUtils` creates FastAPI apps, Uvicorn settings, gRPC servers and client channels.
+See [Health Checks and Shutdown](../../tutorials/health_checks.md) for lifecycle examples.
 
 ::: archipy.helpers.utils.app_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Datetime Utils
 
 Utilities for timezone-aware date and time operations with microsecond precision.
 
 ::: archipy.helpers.utils.datetime_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## String Utils
 
-Utilities for string manipulation including slugification, truncation, random string generation, and HTML sanitization.
+Normalize Persian text, mask contact details, convert digits and switch between snake case and camel case.
 
 ::: archipy.helpers.utils.string_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## String Utils Constants
 
 Constants used by `string_utils` for character sets, patterns, and limits.
 
 ::: archipy.helpers.utils.string_utils_constants
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## File Utils
 
-Utilities for file operations including reading, writing, hashing, and type validation.
+Validate file names and create expiring download links.
 
 ::: archipy.helpers.utils.file_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## JWT Utils
 
 Utilities for JWT generation, verification, and decoding with configurable signing algorithms and expiration.
 
 ::: archipy.helpers.utils.jwt_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Password Utils
 
 Utilities for secure password hashing, verification, generation, and strength validation with timing-attack protection.
 
 ::: archipy.helpers.utils.password_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## TOTP Utils
 
-Utilities for TOTP (Time-based One-Time Password) generation, verification, and QR code URI construction.
+Generate secret keys and create or verify time-based one-time passwords.
 
 ::: archipy.helpers.utils.totp_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Keycloak Auth Guards
 
@@ -96,18 +72,13 @@ The [Keycloak auth guards](../adapters/keycloak.md#auth-guards) live in `archipy
 
 ## OpenTelemetry Utils
 
-Utilities for OpenTelemetry provider lifecycle, library instrumentation, status mapping, and gRPC client interceptors.
+`OtelUtils` manages providers, instrumentation, status mapping and gRPC client interceptors.
+See [Observability](../../tutorials/observability.md) for setup.
 
 ::: archipy.helpers.utils.otel_utils
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Rate Limit Utils
 
 Utilities for building rate-limit window DTOs and reading decorator metadata from gRPC servicer methods.
 
 ::: archipy.helpers.utils.rate_limit_utils
-options:
-show_root_toc_entry: false
-heading_level: 3

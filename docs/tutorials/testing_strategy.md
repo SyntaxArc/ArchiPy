@@ -28,7 +28,7 @@ adapters and in-memory fakes — are written as Gherkin features with Behave ste
 ```bash
 uv run behave --tags=~@needs-redis         # skip Redis scenarios
 uv run behave --tags=@needs-postgres       # run only Postgres scenarios
-uv run behave --tags=~@needs-redis,~@needs-postgres,~@needs-kafka  # skip all infra tags
+uv run behave --tags="not (@needs-redis or @needs-postgres or @needs-kafka)"
 ```
 
 ---
@@ -42,8 +42,12 @@ start containers manually inside step definitions.
 ### Installation
 
 ```bash
-uv add "archipy[testcontainers]"
+uv add --dev "archipy[behave,redis,testcontainers]"
 ```
+
+The example uses the Redis adapter. Docker must be running. `ContainerManager` and
+`ScenarioContextPoolManager` are [repository fixtures](https://github.com/SyntaxArc/ArchiPy/tree/master/features).
+The extra installs the Testcontainers libraries. In your own project, supply the Behave hooks and fixtures.
 
 ### How it works
 
@@ -210,7 +214,7 @@ def step_retrieve(context, key, expected):
 ```bash
 uv run behave --tags=~@needs-redis          # skip Redis scenarios
 uv run behave --tags=@needs-postgres        # run only Postgres scenarios
-uv run behave --tags=~@needs-redis,~@needs-kafka  # skip multiple services
+uv run behave --tags="not (@needs-redis or @needs-kafka)"  # skip either service
 ```
 
 ---
@@ -235,25 +239,28 @@ Test:        YourLogic → RedisMock (in-memory dict)
 
 ### Using the Built-in `RedisMock`
 
-Redis is the only adapter that ships a built-in `mocks.py`. Use it directly in Behave step definitions:
+`RedisMock` uses `fakeredis`. Install `uv add --dev "archipy[behave,redis,fakeredis]"` for this
+logic-only example. The two session examples below are alternatives. Choose one set of steps to avoid
+registering the same `Given` twice.
 
 ```python
 # features/steps/session_steps.py
 import logging
 from behave import given, then, when
 from archipy.adapters.redis.mocks import RedisMock
+from archipy.configs.config_template import RedisConfig
 
 logger = logging.getLogger(__name__)
 
 
 @given("an empty session cache")
 def step_empty_cache(context) -> None:
-    context.cache = RedisMock()
+    context.cache = RedisMock(redis_config=RedisConfig())
 
 
 @when('a session "{session_id}" is stored with value "{value}"')
 def step_store_session(context, session_id: str, value: str) -> None:
-    context.cache.set(f"session:{session_id}", value, ttl=300)
+    context.cache.set(f"session:{session_id}", value, ex=300)
 
 
 @then('retrieving session "{session_id}" returns "{expected}"')
@@ -263,12 +270,12 @@ def step_get_session(context, session_id: str, expected: str) -> None:
     logger.info("Session %s retrieved correctly", session_id)
 ```
 
-### Using `fakeredis` for a More Complete Redis Mock
+### Using the Redis client directly { #using-fakeredis-for-a-more-complete-redis-mock }
 
-For scenarios that need pipeline support or Lua scripts, use `fakeredis`:
+For a Redis client without the ArchiPy adapter, use `fakeredis` directly. Run pipeline and Lua checks against a real server.
 
 ```bash
-uv add "archipy[fakeredis]"
+uv add --dev "archipy[behave,fakeredis]"
 ```
 
 ```python
@@ -276,14 +283,13 @@ uv add "archipy[fakeredis]"
 import logging
 import fakeredis
 from behave import given, then, when
-from archipy.adapters.redis.ports import RedisPort
 
 logger = logging.getLogger(__name__)
 
 
-def make_fake_redis() -> RedisPort:
-    """Create a fake Redis client that satisfies the RedisPort interface."""
-    return fakeredis.FakeRedis(decode_responses=True)  # type: ignore[return-value]
+def make_fake_redis() -> fakeredis.FakeRedis:
+    """Create a client for a scenario that uses redis-py directly."""
+    return fakeredis.FakeRedis(decode_responses=True)
 
 
 @given("a fresh Redis counter at zero")
@@ -305,55 +311,48 @@ def step_assert_counter(context) -> None:
 
 ### Writing a Custom Mock for Other Adapters
 
-For adapters without a built-in mock, implement the port interface yourself:
+For a logic-only scenario, define a small application port and supply a deterministic implementation.
+The example below answers a single question about a user. Use a real database for constraints, sessions
+and transactions.
 
 ```python
-import logging
-from collections.abc import Generator
-from contextlib import contextmanager
-
-from archipy.adapters.base.sqlalchemy.ports import BaseSQLAlchemyAdapterPort
-
-logger = logging.getLogger(__name__)
+from typing import Protocol
 
 
-class InMemorySQLAlchemyMock(BaseSQLAlchemyAdapterPort):
-    """In-memory mock for SQLAlchemy adapters — no database required."""
+class UserDirectory(Protocol):
+    """Lookup required by the greeting service."""
 
-    def __init__(self) -> None:
-        self._store: dict[str, object] = {}
-        self._committed = False
+    def name_for(self, user_id: str) -> str | None:
+        """Return the display name for a known user."""
+        ...
 
-    @contextmanager
-    def session_scope(self) -> Generator:
-        """Yield a fake session context."""
-        yield self
-        self._committed = True
 
-    def add(self, entity: object) -> None:
-        """Store entity by its id attribute."""
-        entity_id = getattr(entity, "id", id(entity))
-        self._store[str(entity_id)] = entity
-        logger.debug("Mock stored entity: %s", entity_id)
+class ExampleDirectory:
+    """Fixed names for a single scenario."""
 
-    def get(self, entity_type: type, entity_id: str) -> object | None:
-        """Retrieve entity by id."""
-        return self._store.get(str(entity_id))
+    def name_for(self, user_id: str) -> str | None:
+        """Return a known name or simulate a missing user."""
+        return {"42": "Ada"}.get(user_id)
+
+
+directory: UserDirectory = ExampleDirectory()
+assert directory.name_for("42") == "Ada"
+assert directory.name_for("99") is None
 ```
 
-> **Note:** Implement only the methods your tests actually call. An `NotImplementedError` on unused methods is better
-> than a mock that silently returns wrong values.
+For SQLAlchemy integration scenarios, use a real adapter implementing
+[`SQLAlchemyPort` or `AsyncSQLAlchemyPort`](../api_reference/adapters/base.md#ports).
 
 ---
 
 ## Testing with Ports & Adapters
 
-The key benefit of the Ports & Adapters pattern is that business logic is **100% testable** without any
-infrastructure.
+The session service needs only the Redis port. A missing session raises `NotFoundError`.
 
 ### Structure: Logic Layer Depends on Ports
 
 ```python
+# session_service.py
 import logging
 from archipy.adapters.redis.ports import RedisPort
 from archipy.models.errors import NotFoundError
@@ -386,8 +385,8 @@ class UserSessionService:
         value = self._cache.get(f"session:{session_id}")
         if value is None:
             raise NotFoundError(resource_type="session", additional_data={"session_id": session_id})
-        logger.debug("Session retrieved: %s", session_id)
-        return value
+        logger.debug("Session retrieved")
+        return value.decode() if isinstance(value, bytes) else value
 ```
 
 ### BDD Scenario: Inject the Mock (or a Real Container)
@@ -413,14 +412,16 @@ Feature: User session management
 import logging
 from behave import given, then, when
 from archipy.adapters.redis.mocks import RedisMock
+from archipy.configs.config_template import RedisConfig
 from archipy.models.errors import NotFoundError
+from session_service import UserSessionService
 
 logger = logging.getLogger(__name__)
 
 
 @given("an empty session cache")
 def step_empty_cache(context) -> None:
-    context.cache = RedisMock()
+    context.cache = RedisMock(redis_config=RedisConfig())
     context.service = UserSessionService(cache=context.cache)
     context.error = None
     context.result = None

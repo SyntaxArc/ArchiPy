@@ -1,261 +1,162 @@
 ---
 title: Configuration Management
-description: Guide and examples for managing configuration in ArchiPy applications.
+description: Load a nested setting from the environment, register it at startup and check which values your app uses.
 ---
 
 # Configuration Management
 
-ArchiPy provides a robust configuration management system that ensures type safety, environment variable support, and
-consistent access patterns across your application.
+Give a service a name and a page limit, then change both without editing Python. You’ll see how the settings
+reach FastAPI and SQLAlchemy before either connects to a service.
 
 ## Basic Configuration
 
+Use a fresh directory with [uv and Python 3.14 or later](../getting-started/installation.md).
+This example uses only the core package.
+
+```bash
+uv init --python 3.14 catalog
+cd catalog
+uv add archipy
+```
+
 ### Defining a Configuration
 
-Create a configuration class by inheriting from `BaseConfig`:
+Save this as `settings_demo.py`. The built-in sections already contain fields for the application name,
+pagination and database connections. Add a field to the subclass only when your application needs a new setting.
 
 ```python
+# settings_demo.py
+import logging
+
 from archipy.configs.base_config import BaseConfig
-from archipy.configs.environment_type import EnvironmentType
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+logger = logging.getLogger(__name__)
 
 
 class AppConfig(BaseConfig):
-    # Built-in application identity (synced to OTEL / FastAPI / Auth / Temporal)
-    APP_NAME: str = "MyService"
-    DEBUG: bool = False
+    """Settings for the catalog service."""
 
-    # Database settings
-    DB_HOST: str = "localhost"
-    DB_PORT: int = 5432
-    DB_NAME: str = "myapp"
-    DB_USER: str = "postgres"
-    DB_PASSWORD: str = "password"  # noqa: S105
+    APP_NAME: str = "catalog"
+    API_PREFIX: str = "/v1"
 
-    # Redis settings
-    REDIS_HOST: str = "localhost"
-    REDIS_PORT: int = 6379
 
-    # Environment
-    ENVIRONMENT: EnvironmentType = EnvironmentType.DEV
-
-    # API settings
-    API_PREFIX: str = "/api/v1"
-
-    # Logging
-    LOG_LEVEL: str = "INFO"
+config = AppConfig()
+BaseConfig.set_global(config)
+current = BaseConfig.global_config()
+logger.info("Service %s at %s", current.FASTAPI.PROJECT_NAME, config.API_PREFIX)
+logger.info("Page limit %s", current.PAGINATION.MAX_ITEMS)
+logger.info("Count threshold %s", current.POSTGRES_SQLALCHEMY.COUNT_THRESHOLD)
 ```
-
-> **Note:** `APP_NAME` is defined on `BaseConfig`. Setting it (or `APP_NAME` in the environment)
-> fills nested defaults: `OTEL.SERVICE_NAME`, `FASTAPI.PROJECT_NAME`, `AUTH.JWT_ISSUER`, and
-> `TEMPORAL.CLIENT_IDENTITY` when `BaseConfig.set_global()` runs `customize()`.
 
 ### Using the Configuration
 
-```python
-# Create and set as global configuration
-config = AppConfig()
-BaseConfig.set_global(config)
+Run the file from the project directory.
 
-# Access configuration values from anywhere in your code
-from archipy.configs.base_config import BaseConfig
-
-current_config = BaseConfig.global_config()
-db_url = f"postgresql://{current_config.DB_USER}:{current_config.DB_PASSWORD}@{current_config.DB_HOST}:{current_config.DB_PORT}/{current_config.DB_NAME}"
+```bash
+uv run python settings_demo.py
 ```
+
+With the defaults, you should see these three lines.
+
+```text
+Service catalog at /v1
+Page limit 10000
+Count threshold 10000
+```
+
+Call [`BaseConfig.set_global()`](../api_reference/configs.md#archipy.configs.base_config.BaseConfig.set_global)
+once at startup, before constructing adapters. It calls `customize()` and stores the instance.
+`global_config()` raises `AssertionError` if you read it before this step.
 
 ## Environment Variables
 
-ArchiPy configurations automatically load values from environment variables with the same name:
+Run the same file with two overrides. In a POSIX shell these values apply to this command only.
 
 ```bash
-# .env file
-# WARNING: Never commit this file to version control!
-# Use environment-specific .env files and add .env to .gitignore
-APP_NAME=ProductionService
-DB_HOST=db.example.com
-DB_PASSWORD=your-secure-password-here  # Replace with actual secure password
-ENVIRONMENT=PRODUCTION
+APP_NAME=inventory PAGINATION__MAX_ITEMS=500 uv run python settings_demo.py
 ```
 
-The environment variables override the default values in your configuration class:
-
-```python
-import logging
-
-# Configure logging
-logger = logging.getLogger(__name__)
-
-config = AppConfig()  # Will have values from environment variables
-logger.info(f"App name: {config.APP_NAME}")  # "ProductionService"
-logger.info(f"Environment: {config.ENVIRONMENT}")  # EnvironmentType.PRODUCTION
+```text
+Service inventory at /v1
+Page limit 500
+Count threshold 500
 ```
+
+The double underscore in `PAGINATION__MAX_ITEMS` selects `config.PAGINATION.MAX_ITEMS`.
+ArchiPy uses this limit as the default [SQLAlchemy count threshold](adapters/sqlalchemy.md#count-threshold).
+Try adding `POSTGRES_SQLALCHEMY__COUNT_THRESHOLD=200` to the same command. Only the last line changes.
 
 ## Environment-Specific Configurations
 
-You can create environment-specific configurations:
+For local development, put these settings in a file named `.env` in the working directory.
+Exclude this file from version control. Run `uv run python settings_demo.py` again to see the new service name
+and URL prefix.
 
-```python
-import logging
-import os
-
-from archipy.configs.base_config import BaseConfig
-from archipy.configs.environment_type import EnvironmentType
-
-# Configure logging
-logger = logging.getLogger(__name__)
-
-
-class BaseAppConfig(BaseConfig):
-    APP_NAME: str = "MyService"
-    DEBUG: bool = False
-    # Common settings...
-
-
-class DevelopmentConfig(BaseAppConfig):
-    DEBUG: bool = True
-    ENVIRONMENT: EnvironmentType = EnvironmentType.DEV
-    LOG_LEVEL: str = "DEBUG"
-
-
-class ProductionConfig(BaseAppConfig):
-    DEBUG: bool = False
-    ENVIRONMENT: EnvironmentType = EnvironmentType.PRODUCTION
-    LOG_LEVEL: str = "WARNING"
-
-
-# Choose configuration based on environment
-env: str = os.getenv("ENVIRONMENT", "development").lower()
-
-config: BaseAppConfig
-if env == "production":
-    config = ProductionConfig()
-else:
-    config = DevelopmentConfig()
-
-BaseConfig.set_global(config)
-logger.info(f"Configuration loaded for environment: {env}")
+```bash
+APP_NAME=catalog-dev
+API_PREFIX=/v2
+ENVIRONMENT=DEV
 ```
+
+`ENVIRONMENT` accepts [`EnvironmentType` values](../api_reference/configs.md#environment-type) such as
+`LOCAL`, `DEV`, `TEST` and `PRODUCTION`. Use the same class in each deployment. To change one value
+temporarily, supply it in the process environment. Check the [priority order](#priority-order) if an override
+appears to have no effect.
 
 ## Nested Configurations
 
-You can use nested Pydantic models for more complex configurations:
+For application-specific settings, define a nested Pydantic model. Add the following class above `AppConfig`.
 
 ```python
-import logging
-
-from pydantic import BaseModel
-from archipy.configs.base_config import BaseConfig
-
-# Configure logging
-logger = logging.getLogger(__name__)
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class DatabaseConfig(BaseModel):
-    HOST: str = "localhost"
-    PORT: int = 5432
-    NAME: str = "myapp"
-    USER: str = "postgres"
-    PASSWORD: str = "password"  # noqa: S105
+class CatalogSettings(BaseModel):
+    """Limits for the catalog endpoint."""
 
-    def connection_string(self) -> str:
-        return f"postgresql://{self.USER}:{self.PASSWORD}@{self.HOST}:{self.PORT}/{self.NAME}"
-
-
-class RedisConfig(BaseModel):
-    HOST: str = "localhost"
-    PORT: int = 6379
-    DB: int = 0
-
-
-class AppConfig(BaseConfig):
-    APP_NAME: str = "MyService"
-    DEBUG: bool = False
-    DATABASE: DatabaseConfig = DatabaseConfig()
-    REDIS: RedisConfig = RedisConfig()
-
-
-# Usage
-config = AppConfig()
-logger.info(config.DATABASE.connection_string())
+    model_config = ConfigDict(extra="forbid")
+    PAGE_SIZE: int = Field(default=20, ge=1, le=100)
 ```
+
+Add `CATALOG: CatalogSettings = CatalogSettings()` inside `AppConfig`. Set `CATALOG__PAGE_SIZE=25`
+and read `config.CATALOG.PAGE_SIZE`. A value of `0` fails validation when you construct `AppConfig`.
 
 ## Configuration Template
 
-ArchiPy provides pre-configured templates for common configuration objects:
+`BaseConfig` already includes the [service templates](../api_reference/configs.md#config-templates).
+Use their exact field names. For example, `REDIS__MASTER_HOST` sets `config.REDIS.MASTER_HOST`.
+A new field named `REDIS_HOST` would be independent of the adapter.
 
-```python
-import logging
-
-from archipy.configs.base_config import BaseConfig
-from archipy.configs.environment_type import EnvironmentType
-
-# Configure logging
-logger = logging.getLogger(__name__)
-
-
-class AppConfig(BaseConfig):
-    # Override only what you need
-    APP_NAME: str = "MyCustomApp"
-
-    # The BaseConfig provides default templates for common configurations like:
-    # AUTH, DATETIME, ELASTIC, EMAIL, FASTAPI, KAFKA, REDIS, etc.
-
-
-config = AppConfig()
-logger.info(f"Environment: {config.ENVIRONMENT}")  # Default value from BaseConfig (EnvironmentType.LOCAL)
-```
+When `APP_NAME` is set, `customize()` fills unset or placeholder values for `OTEL.SERVICE_NAME`,
+`FASTAPI.PROJECT_NAME`, `AUTH.JWT.ISSUER` and `TEMPORAL.CLIENT_IDENTITY`. Keep explicit service overrides
+by calling `super().customize()` when extending the hook.
 
 ## Configuration in Different Components
 
+The following snippets assume you have called `BaseConfig.set_global(config)` in the same process.
+
 ### With FastAPI
 
+Install `archipy[fastapi]`. This endpoint returns the service name and environment only.
+
 ```python
-import logging
-from fastapi import FastAPI
-
-from archipy.helpers.utils.app_utils import AppUtils
 from archipy.configs.base_config import BaseConfig
-from archipy.models.errors import ConfigurationError
+from archipy.helpers.utils.app_utils import AppUtils
 
-# Configure logging
-logger = logging.getLogger(__name__)
-
-try:
-    # Initialize your configuration
-    config = BaseConfig()
-    BaseConfig.set_global(config)
-except Exception as e:
-    raise ConfigurationError() from e
-else:
-    logger.info("Configuration initialized successfully")
-
-# Create a FastAPI app with configuration
-app = AppUtils.create_fastapi_app()  # Uses global config by default
+app = AppUtils.create_fastapi_app()
 
 
-# Or provide a specific configuration
-# app = AppUtils.create_fastapi_app(config)
-
-# Access config in endpoint
-@app.get("/config")
-def get_config_info() -> dict[str, str | bool]:
-    """Get current configuration information."""
-    try:
-        config = BaseConfig.global_config()
-    except Exception as e:
-        logger.error(f"Failed to get configuration: {e}")
-        raise ConfigurationError() from e
-    else:
-        return {
-            "app_name": config.FASTAPI.PROJECT_NAME,
-            "environment": config.ENVIRONMENT.value,
-            "debug": config.UVICORN.RELOAD
-        }
+@app.get("/info")
+def get_service_info() -> dict[str, str]:
+    """Return public service metadata."""
+    current = BaseConfig.global_config()
+    return {"name": current.FASTAPI.PROJECT_NAME, "environment": current.ENVIRONMENT.value}
 ```
 
 ### With gRPC TLS
 
-Servers and client channels stay plaintext unless TLS is enabled in the `GRPC` section. Keep certificate and key
+Install `archipy[grpc]`. Servers and client channels stay plaintext unless TLS is enabled in the `GRPC` section. Keep certificate and key
 files outside version control and load their paths from the environment.
 
 | Setting                                                      | Purpose                                                         |
@@ -274,12 +175,12 @@ from archipy.helpers.utils.app_utils import AppUtils
 
 config = BaseConfig.global_config()
 
-# Server: add_grpc_port uses add_secure_port when GRPC.TLS_ENABLED, add_insecure_port otherwise
+# Server: add_grpc_port uses add_secure_port when GRPC.TLS.IS_ENABLED, add_insecure_port otherwise
 server = AppUtils.create_grpc_app(config)
 AppUtils.add_grpc_port(server, config)  # binds GRPC.SERVE_HOST:GRPC.SERVE_PORT
 server.start()
 
-# Client: create_grpc_channel uses ssl_channel_credentials when GRPC.STUB_TLS_ENABLED
+# Client: create_grpc_channel uses ssl_channel_credentials when GRPC.STUB_TLS.IS_ENABLED
 channel = AppUtils.create_grpc_channel(config, "service.internal:8100")  # aio=True for grpc.aio
 ```
 
@@ -300,6 +201,8 @@ AppUtils.stop_grpc_app(server, config)  # server.stop(GRPC.SHUTDOWN_GRACE_SECOND
 
 ### With Database Adapters
 
+Install `archipy[postgres,sqlalchemy]` and supply the [PostgreSQL connection settings](adapters/postgres.md#configuration).
+
 ```python
 from archipy.adapters.postgres.sqlalchemy.adapters import PostgresSQLAlchemyAdapter
 from archipy.configs.base_config import BaseConfig
@@ -311,6 +214,8 @@ adapter = PostgresSQLAlchemyAdapter()
 ```
 
 ### With Redis Adapters
+
+Install `archipy[redis]` and set the [Redis host and port](adapters/redis.md#configuration).
 
 ```python
 from archipy.adapters.redis.adapters import RedisAdapter
@@ -332,69 +237,54 @@ uv add "archipy[vault]"
 
 ### Enabling the settings source
 
+Export the bootstrap settings **before** constructing `BaseConfig`. The Vault source reads the process
+environment directly. Putting these values only in `.env` will not activate it. Replace the server, token
+file and KV v2 path with values from your deployment.
+
 ```bash
-VAULT__ENABLED=true
-VAULT__ADDR=https://vault.example.com:8200
-VAULT__AUTH_METHOD=token
-VAULT__TOKEN=s.xxxxx
-VAULT__MOUNT_POINT=secret
-VAULT__SECRET_PATHS=["myapp/config"]
+export VAULT__ENABLED=true
+export VAULT__ADDR=https://vault.example.com:8200
+export VAULT__AUTH_METHOD=token
+export VAULT__TOKEN_FILE=/run/secrets/vault-token
+export VAULT__MOUNT_POINT=secret
+export VAULT__SECRET_PATHS='["myapp/config"]'
 ```
 
-Secret payloads may use flat keys with `__` to target nested config fields:
-
-```json
-{
-  "REDIS__PASSWORD": "from-vault",
-  "POSTGRES_SQLALCHEMY__PASSWORD": "from-vault"
-}
-```
+A secret at `myapp/config` can contain keys such as `REDIS__PASSWORD` or `POSTGRES_SQLALCHEMY__PASSWORD`.
+For runtime reads, writes, dynamic leases and transit encryption, see the [Vault adapter](adapters/vault.md).
 
 ### Priority order
 
-Vault sits immediately after Docker/K8s secret files:
+When two sources supply the same setting, the first source in this list wins.
 
-1. Docker/K8s secret files (`file_secret_settings`)
-2. **HashiCorp Vault** (when `VAULT__ENABLED=true`)
-3. `pyproject.toml` `[tool.configs]`
-4. `configs.toml`
-5. OS environment variables
-6. `.env` file
-7. Init / field defaults
+1. Secret files from a configured secrets directory
+2. Vault KV v2 when `VAULT__ENABLED=true`
+3. The `[tool.configs]` table in `pyproject.toml`
+4. The TOML file selected by `model_config`, if configured
+5. Process environment variables
+6. The `.env` file
+7. Constructor arguments
+8. Field defaults
 
-Apps that need a different order can override `settings_customise_sources` in a
-`BaseConfig` subclass and reposition `VaultSettingsSource`.
-
-> **Note:** When Vault is disabled (`VAULT__ENABLED` unset/false), the settings source
-> is a no-op and `hvac` is never imported.
-
-For runtime secret CRUD, dynamic leases, and transit encryption, use the
-[Vault adapter](adapters/vault.md).
+To read `configs.toml`, set `model_config = SettingsConfigDict(toml_file="configs.toml")` on your
+`BaseConfig` subclass. Import `SettingsConfigDict` from `pydantic_settings`.
+To change the order, override [`settings_customise_sources`](../api_reference/configs.md#archipy.configs.base_config.BaseConfig.settings_customise_sources).
 
 ## Secret Fields
 
-Password, token and secret-key settings in the Redis, Keycloak, MinIO, Vault and SQLAlchemy config sections are
-`pydantic.SecretStr`. They are masked in `repr()`, `str()` and `model_dump()`/`model_dump_json()`. Pass the real value
-to an SDK with `get_secret_value()`:
+`REDIS.PASSWORD` is an optional `SecretStr`. The Redis adapter handles it directly. If a separate SDK
+requires a plain string, unwrap it only at the call site and handle the unset case.
 
 ```python
-redis_password = config.REDIS.PASSWORD.get_secret_value()
+password = config.REDIS.PASSWORD
+sdk_password = password.get_secret_value() if password is not None else None
 ```
-
-Environment variables and constructor strings are coerced to `SecretStr` automatically. Non-string secrets such as
-`POSTGRES_DSN` keep `Field(repr=False)`.
 
 ## Best Practices
 
-1. **Use meaningful defaults**: Configure sensible defaults that work in local development
-
-2. **Never hardcode secrets**: Always use environment variables for sensitive information
-
-3. **Validate configurations**: Use Pydantic validators for complex validation rules
-
-4. **Document configuration options**: Add clear docstrings to your configuration classes
-
-5. **Keep configurations centralized**: Avoid creating multiple configuration sources
+- Log individual non-sensitive fields. A full config dump or database URL can contain credentials.
+- Use the exact uppercase field names. Empty environment values are ignored.
+- Register settings before importing application modules that create adapters at module scope.
 
 ## See Also
 

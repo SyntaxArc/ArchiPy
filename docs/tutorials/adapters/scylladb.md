@@ -11,8 +11,6 @@ connection pool monitoring.
 
 ## Installation
 
-The ScyllaDB adapter is included with ArchiPy. Ensure you have the required dependencies:
-
 ```bash
 uv add "archipy[scylladb]"
 ```
@@ -34,14 +32,13 @@ SCYLLADB__CONTACT_POINTS='["node1.example.com", "node2.example.com"]'
 SCYLLADB__PORT=9042
 SCYLLADB__KEYSPACE=my_keyspace
 SCYLLADB__USERNAME=scylla_user
-SCYLLADB__PASSWORD=secure_password
 SCYLLADB__CONSISTENCY_LEVEL=QUORUM
 SCYLLADB__CONNECT_TIMEOUT=10
 SCYLLADB__REQUEST_TIMEOUT=10
 ```
 
 !!! warning "Replication factor"
-    `REPLICATION_CONFIG` defaults to `{"datacenter1": 1}`: one replica, no redundancy. `create_keyspace(name)` uses it;
+    `REPLICATION.CONFIG` defaults to `{"datacenter1": 1}`: one replica, no redundancy. `create_keyspace(name)` uses it;
     `create_keyspace(name, replication_factor=3)` applies the factor to every configured datacenter (or to
     `SimpleStrategy`). The adapter logs a warning when it creates a keyspace with a single replica. Use at least 3
     replicas per datacenter in production.
@@ -49,15 +46,18 @@ SCYLLADB__REQUEST_TIMEOUT=10
 ### Direct Configuration
 
 ```python
-from archipy.configs.config_template import ScyllaDBConfig
+import os
+
 from pydantic import SecretStr
+
+from archipy.configs.config_template import ScyllaDBConfig
 
 config = ScyllaDBConfig(
     CONTACT_POINTS=["node1.example.com", "node2.example.com"],
     PORT=9042,
     KEYSPACE="production_keyspace",
     USERNAME="scylla_user",
-    PASSWORD=SecretStr("secure_password"),
+    PASSWORD=SecretStr(os.environ["SCYLLADB__PASSWORD"]),
     CONSISTENCY_LEVEL="QUORUM",
     COMPRESSION=True,
     CONNECT_TIMEOUT=10,
@@ -95,23 +95,25 @@ These settings are optional. A setting left unset keeps the driver default.
 ```python
 config = ScyllaDBConfig(
     CONTACT_POINTS=["scylla-1", "scylla-2"],
-    HEARTBEAT={"IDLE_INTERVAL": 10.0, "IDLE_TIMEOUT": 10.0}, RECONNECTION={"POLICY": "EXPONENTIAL", "BASE_DELAY": 1.0, "MAX_DELAY": 60.0}, SPECULATIVE_EXECUTION={"DELAY": 0.2},
+    HEARTBEAT={"IDLE_INTERVAL": 10.0, "IDLE_TIMEOUT": 10.0},
+    RECONNECTION={"POLICY": "EXPONENTIAL", "BASE_DELAY": 1.0, "MAX_DELAY": 60.0},
+    SPECULATIVE_EXECUTION={"DELAY": 0.2},
     SERIAL_CONSISTENCY_LEVEL="LOCAL_SERIAL",
 )
 ```
 
 | Setting | Default | Effect |
 |---------|---------|--------|
-| `IDLE_HEARTBEAT_INTERVAL` | driver (30s) | Idle seconds before a heartbeat probes the connection; `0` disables it |
-| `IDLE_HEARTBEAT_TIMEOUT` | driver (30s) | Seconds to wait for a heartbeat reply before the connection is dropped |
+| `HEARTBEAT.IDLE_INTERVAL` | driver (30s) | Idle seconds before a heartbeat probes the connection; `0` disables it |
+| `HEARTBEAT.IDLE_TIMEOUT` | driver (30s) | Seconds to wait for a heartbeat reply before the connection is dropped |
 | `CONTROL_CONNECTION_TIMEOUT` | driver (2s) | Timeout of the control connection's topology and schema queries |
-| `RECONNECTION_POLICY` | driver (exponential, 1s to 600s) | `CONSTANT` or `EXPONENTIAL` retry of down hosts |
-| `RECONNECTION_BASE_DELAY` | `1.0` | Delay between attempts (first delay for `EXPONENTIAL`) |
-| `RECONNECTION_MAX_DELAY` | `600.0` | Upper bound of the `EXPONENTIAL` delay |
-| `RECONNECTION_MAX_ATTEMPTS` | unlimited | Give up on a host after this many attempts |
+| `RECONNECTION.POLICY` | driver (exponential, 1s to 600s) | `CONSTANT` or `EXPONENTIAL` retry of down hosts |
+| `RECONNECTION.BASE_DELAY` | `1.0` | Delay between attempts (first delay for `EXPONENTIAL`) |
+| `RECONNECTION.MAX_DELAY` | `600.0` | Upper bound of the `EXPONENTIAL` delay |
+| `RECONNECTION.MAX_ATTEMPTS` | unlimited | Give up on a host after this many attempts |
 | `SERIAL_CONSISTENCY_LEVEL` | driver (`SERIAL`) | `SERIAL` or `LOCAL_SERIAL` for lightweight transactions (`IF` clauses) |
-| `SPECULATIVE_EXECUTION_DELAY` | disabled | Seconds before the query is sent to the next host |
-| `SPECULATIVE_EXECUTION_MAX_ATTEMPTS` | `2` | Extra executions per query when speculative execution is on |
+| `SPECULATIVE_EXECUTION.DELAY` | disabled | Seconds before the query is sent to the next host |
+| `SPECULATIVE_EXECUTION.MAX_ATTEMPTS` | `2` | Extra executions per query when speculative execution is on |
 
 Speculative execution only applies to statements marked idempotent, so retries never repeat a write that is not safe
 to repeat.
@@ -125,28 +127,34 @@ server certificate (TLS 1.2 or newer).
 config = ScyllaDBConfig(
     CONTACT_POINTS=["node1.example.com"],
     USERNAME="scylla_user",
-    PASSWORD="secure_password",
-    TLS={"IS_ENABLED": True, "CA_FILE": "/etc/ssl/scylla-ca.pem", "CERT_FILE": "/etc/ssl/client.pem", "KEY_FILE": "/etc/ssl/client.key"},
-      # system CAs when unset
-      # optional, mutual TLS (needs TLS_KEY_FILE)
+    PASSWORD=os.environ["SCYLLADB__PASSWORD"],
+    TLS={
+        "IS_ENABLED": True,
+        "CA_FILE": "/etc/ssl/scylla-ca.pem",  # system CAs when unset
+        "CERT_FILE": "/etc/ssl/client.pem",  # optional, mutual TLS (needs TLS.KEY_FILE)
+        "KEY_FILE": "/etc/ssl/client.key",
+    },
 )
 ```
 
 | Setting             | Default         | Purpose                                                              |
 |---------------------|-----------------|----------------------------------------------------------------------|
-| `TLS_ENABLED`       | `False`         | Turn TLS on                                                          |
-| `TLS_CA_FILE`       | `None`          | CA bundle for server verification                                    |
-| `TLS_CERT_FILE`     | `None`          | Client certificate (with `TLS_KEY_FILE`)                             |
-| `TLS_KEY_FILE`      | `None`          | Client private key (with `TLS_CERT_FILE`)                            |
-| `TLS_VERIFY_MODE`   | `CERT_REQUIRED` | `CERT_NONE` skips verification and host name checks; insecure        |
-| `TLS_CHECK_HOSTNAME`| `True`          | Match the certificate to the contact point host name                 |
-| `TLS_SERVER_NAME`   | `None`          | Host name to verify, when it differs from the contact point address  |
-| `TLS_SESSION_CACHE_ENABLED` | `True`  | Resume TLS sessions; a resumed session skips the certificate check, so set `False` to verify every connection |
+| `TLS.IS_ENABLED`       | `False`         | Turn TLS on                                                          |
+| `TLS.CA_FILE`       | `None`          | CA bundle for server verification                                    |
+| `TLS.CERT_FILE`     | `None`          | Client certificate (with `TLS.KEY_FILE`)                             |
+| `TLS.KEY_FILE`      | `None`          | Client private key (with `TLS.CERT_FILE`)                            |
+| `TLS.VERIFY_MODE`   | `CERT_REQUIRED` | `CERT_NONE` skips verification and host name checks; insecure        |
+| `TLS.CHECK_HOSTNAME`| `True`          | Match the certificate to the contact point host name                 |
+| `TLS.SERVER_NAME`   | `None`          | Host name to verify, when it differs from the contact point address  |
+| `TLS.SESSION_CACHE_ENABLED` | `True`  | Resume TLS sessions; a resumed session skips the certificate check, so set `False` to verify every connection |
 
 !!! warning
-    Do not use `TLS_VERIFY_MODE="CERT_NONE"` outside local testing.
+    Do not use `TLS.VERIFY_MODE="CERT_NONE"` outside local testing.
 
 ## Basic Usage
+
+Before using a default constructor, [register the connection settings](index.md#before-you-connect).
+The examples that pass `ScyllaDBConfig` directly use that instance.
 
 === "Sync"
 
@@ -658,10 +666,12 @@ Here's a complete example demonstrating various features:
 
 ```python
 import logging
+import os
+
+from pydantic import SecretStr
 
 from archipy.adapters.scylladb import ScyllaDBAdapter
 from archipy.configs.config_template import ScyllaDBConfig
-from pydantic import SecretStr
 
 logger = logging.getLogger(__name__)
 
@@ -670,7 +680,7 @@ config = ScyllaDBConfig(
     CONTACT_POINTS=["localhost"],
     PORT=9042,
     USERNAME="scylla",
-    PASSWORD=SecretStr("password"),
+    PASSWORD=SecretStr(os.environ["SCYLLADB__PASSWORD"]),
     CONSISTENCY_LEVEL="QUORUM",
     PREPARED_CACHE={"IS_ENABLED": True},
     ENABLE_CONNECTION_POOL_MONITORING=True,

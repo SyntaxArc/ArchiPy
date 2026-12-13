@@ -8,6 +8,8 @@ description: API reference for the internet payment gateway adapters including P
 The `internet_payment_gateways` adapter provides integration with Iranian Shaparak payment gateways. Supports both
 Parsian (SOAP/WSDL) and Saman (REST/JSON) protocols.
 
+[Payment gateways tutorial](../../tutorials/adapters/payment_gateways.md) · [`ParsianShaparakConfig`](../configs.md#archipy.configs.config_template.ParsianShaparakConfig) · [`SamanShaparakConfig`](../configs.md#archipy.configs.config_template.SamanShaparakConfig)
+
 ## Parsian Shaparak
 
 Parsian Shaparak adapter using the SOAP protocol with WSDL service definitions.
@@ -17,16 +19,14 @@ Parsian Shaparak adapter using the SOAP protocol with WSDL service definitions.
 Abstract port interface defining the Parsian Shaparak adapter contract.
 
 ::: archipy.adapters.internet_payment_gateways.ir.parsian.ports
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ### Adapters
 
 ::: archipy.adapters.internet_payment_gateways.ir.parsian.adapters
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ## Saman Shaparak
 
@@ -42,13 +42,11 @@ Saman Shaparak adapters using the REST/JSON protocol. Includes four variants:
 Abstract port interfaces defining the Saman Shaparak adapter contract.
 
 ::: archipy.adapters.internet_payment_gateways.ir.saman.ports
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4
 
 ### Adapters
 
 ::: archipy.adapters.internet_payment_gateways.ir.saman.adapters
-options:
-show_root_toc_entry: false
-heading_level: 3
+    options:
+      heading_level: 4

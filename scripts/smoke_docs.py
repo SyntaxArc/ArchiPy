@@ -8,7 +8,7 @@
 # archipy-redis = { path = "../packages/redis", editable = true }
 # ///
 
-"""Execute the Python examples published in the quickstart and upgrade guide."""
+"""Execute Python examples from the quickstart, tutorials and upgrade guide."""
 
 import os
 import re
@@ -16,17 +16,19 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from textwrap import dedent
 from uuid import uuid4
 
 QUICKSTART = Path("docs/getting-started/quickstart.md")
 UPGRADE = Path("docs/community/deprecations.md")
-PYTHON_FENCES = re.compile(r"^```python\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
+PYTHON_FENCES = re.compile(r"^ *```python\n(.*?)^ *```[ \t]*$", re.MULTILINE | re.DOTALL)
 
 
 def example(page: Path, filename: str) -> str:
     """Read the fenced Python example identified by its filename comment."""
     prefix = f"# {filename}\n"
-    matches = [block for block in PYTHON_FENCES.findall(page.read_text(encoding="utf-8")) if block.startswith(prefix)]
+    blocks = PYTHON_FENCES.findall(page.read_text(encoding="utf-8"))
+    matches = [block for block in map(dedent, blocks) if block.startswith(prefix)]
     if len(matches) != 1:
         raise SystemExit(f"{page}: expected one Python example for {filename}")
     return matches[0]
@@ -79,6 +81,26 @@ def quickstart(directory: Path) -> None:
     )
 
 
+def tutorials(directory: Path) -> None:
+    """Verify nested configuration and the sync and async Redis round trips."""
+    settings = example(Path("docs/tutorials/config_management.md"), "settings_demo.py")
+    output = run_python(
+        directory,
+        "-c",
+        settings,
+        env={**os.environ, "APP_NAME": "inventory", "PAGINATION__MAX_ITEMS": "500"},
+    )
+    if "Service inventory at /v1\nPage limit 500\nCount threshold 500" not in output:
+        raise SystemExit(f"Unexpected settings tutorial output:\n{output}")
+
+    for filename in ("redis_demo.py", "async_redis_demo.py"):
+        code = example(Path("docs/tutorials/adapters/redis.md"), filename)
+        output = run_python(directory, "-c", code)
+        match = re.search(r"Value ready\nTTL (\d+)\nAfter deletion None", output)
+        if not match or not 0 < int(match[1]) <= 60:
+            raise SystemExit(f"Unexpected {filename} output:\n{output}")
+
+
 def upgrade(directory: Path) -> None:
     """Verify that the documented replacement decorator and Redis TLS setting work."""
     retry = example(UPGRADE, "retry_example.py")
@@ -102,8 +124,9 @@ def main() -> None:
     with TemporaryDirectory(prefix="archipy-docs-examples-") as directory:
         root = Path(directory)
         quickstart(root)
+        tutorials(root)
         upgrade(root)
-    print("Quickstart cache and 6.0 upgrade examples passed.")
+    print("Quickstart, configuration, Redis and 6.0 upgrade examples passed.")
 
 
 if __name__ == "__main__":

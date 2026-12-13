@@ -5,8 +5,27 @@ description: Overview and index of all ArchiPy adapter tutorials.
 
 # Adapter Tutorials
 
-ArchiPy provides a variety of adapters to help interface with external systems, maintaining a clean separation between
-your business logic and external dependencies.
+Use [SQLite](sqlite.md) for a first transaction without a server, or [Redis](redis.md)
+to try a shared cache. The [adapter reference](../../api_reference/adapters/index.md#submodules)
+lists the extras and settings class for each integration.
+
+## Before you connect
+
+Each tutorial lists its install command. Run it in a Python 3.14+ project. For a remote service,
+use a development instance and put the connection settings in your process environment or a local `.env` file.
+Keep credentials out of version control.
+
+Most examples use an adapter with no constructor arguments. Register settings once in your entry point
+before constructing these adapters.
+
+```python
+from archipy.configs.base_config import BaseConfig
+
+BaseConfig.set_global(BaseConfig())
+```
+
+If your application already registers a `BaseConfig` subclass, keep that instance.
+See [Configuration Management](../config_management.md) for nested settings and overrides.
 
 ## Available Adapters
 
@@ -21,9 +40,10 @@ your business logic and external dependencies.
 | [MySQL](mysql.md)                       | Database access                | SQLAlchemy integration for MySQL                          | [API](../../api_reference/adapters/mysql.md)            |
 | [SQLite](sqlite.md)                     | Database access                | SQLAlchemy integration for SQLite                         | [API](../../api_reference/adapters/sqlite.md)           |
 | [StarRocks](starrocks.md)               | Database access                | SQLAlchemy integration for StarRocks                      | [API](../../api_reference/adapters/starrocks.md)        |
-| [SQLAlchemy Search Totals](sqlalchemy.md) | Database access              | Cheap totals for paginated searches on any SQL adapter    | [API](../../api_reference/adapters/postgres.md)         |
+| [SQLAlchemy Search Totals](sqlalchemy.md) | Database access              | Exact and estimated totals for paginated searches | [API](../../api_reference/adapters/base.md)         |
 | [ScyllaDB](scylladb.md)                 | NoSQL database                 | Wide-column store for ScyllaDB and Cassandra              | [API](../../api_reference/adapters/scylladb.md)         |
 | [Elasticsearch](elasticsearch.md)       | Search & analytics             | Full-text search, document indexing, aggregations         | [API](../../api_reference/adapters/elasticsearch.md)    |
+| [Elasticsearch patterns](elasticsearch_patterns.md) | Search | Build application queries and handle results | [API](../../api_reference/adapters/elasticsearch.md) |
 | [Redis](redis.md)                       | Key-value store                | Caching, pub/sub, RediSearch vector/range/hybrid, cluster | [API](../../api_reference/adapters/redis.md)            |
 | [Temporal](temporal.md)                 | Workflow orchestration         | Durable workflow execution and activity coordination      | [API](../../api_reference/adapters/temporal.md)         |
 | [Vault](vault.md)                       | Secrets management             | KV v2 secrets, dynamic leases, transit encryption         | [API](../../api_reference/adapters/vault.md)            |
@@ -55,7 +75,7 @@ ArchiPy follows the ports and adapters pattern (hexagonal architecture):
 
 ## Creating Custom Adapters
 
-Creating custom adapters is straightforward:
+Start with the operations your application needs.
 
 1. Define a port (abstract interface)
 2. Implement the adapter class
