@@ -87,4 +87,4 @@ async one. Enabling it without the extra fails when the adapter is created.
 - [PostgreSQL Adapter](postgres.md), [MySQL Adapter](mysql.md), [SQLite Adapter](sqlite.md) and
   [StarRocks Adapter](starrocks.md) — Adapter tutorials
 - [Configuration Management](../config_management.md) — Setting the `SQLALCHEMY` config values
-- [API Reference](../../api_reference/adapters/postgres.md) — Full adapter API documentation
+- [`execute_search_query`](../../api_reference/adapters/base.md#adapters) and [search output DTOs](../../api_reference/models/dtos.md#search-output-dto)

@@ -114,6 +114,9 @@ async_config = KafkaConfig(
 
 ## Basic Usage
 
+Use a development broker where you can create topics. Put the broker settings in `.env`.
+The admin example registers them once. Reuse that setup for producers and consumers.
+
 ### Admin — Topic Management
 
 `KafkaAdminAdapter` handles topic CRUD operations.
@@ -122,6 +125,7 @@ async_config = KafkaConfig(
 import logging
 
 from archipy.adapters.kafka.adapters import KafkaAdminAdapter
+from archipy.configs.base_config import BaseConfig
 from archipy.models.errors import (
     AlreadyExistsError,
     InternalError,
@@ -133,6 +137,7 @@ from archipy.models.errors import (
 logger = logging.getLogger(__name__)
 
 # Use global configuration
+BaseConfig.set_global(BaseConfig())
 admin = KafkaAdminAdapter()
 
 # Create a topic. The call waits for the broker to confirm (optional `timeout` in seconds,

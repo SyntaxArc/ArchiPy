@@ -6,10 +6,11 @@ order (highest priority first):
 1. Docker/K8s secret files (`file_secret_settings`)
 2. HashiCorp Vault KV v2 secrets (when `VAULT__ENABLED=true`)
 3. `pyproject.toml` `[tool.configs]` section
-4. `configs.toml` or other specified TOML file
+4. TOML file selected by `toml_file`, if configured
 5. OS-level environment variables
 6. `.env` file
-7. Default class field values / init settings
+7. Constructor arguments
+8. Class field defaults
 """
 
 __lazy_modules__ = ["archipy.models.errors"]
@@ -72,13 +73,14 @@ class BaseConfig[R](BaseSettings):
     1. Docker/K8s secret files (`file_secret_settings`)
     2. HashiCorp Vault KV v2 secrets (when `VAULT__ENABLED=true`)
     3. pyproject.toml [tool.configs] section
-    4. configs.toml or other specified TOML files
+    4. TOML file selected by `toml_file`, if configured
     5. OS-level environment variables
     6. Environment variables (.env file)
-    7. Default class field values / init settings
+    7. Constructor arguments
+    8. Class field defaults
 
-    The class implements the Singleton pattern via a global config instance that
-    can be set once and accessed throughout the application.
+    Register an instance with `BaseConfig.set_global()` at application startup.
+    Adapters with no explicit configuration read from this instance.
 
     Attributes:
         APP_NAME (str | None): Application identity; synced into nested configs in ``customize()``
@@ -97,6 +99,7 @@ class BaseConfig[R](BaseSettings):
         MINIO (MinioConfig): MinIO object storage configuration
         MYSQL_SQLALCHEMY (MySQLSQLAlchemyConfig): MySQL SQLAlchemy configuration
         OTEL (OpentelemetryConfig): OpenTelemetry observability configuration
+        PAGINATION (PaginationConfig): Page depth limit and default SQLAlchemy count threshold
         PARSIAN_SHAPARAK (ParsianShaparakConfig): Parsian Shaparak payment gateway configuration
         POSTGRES_SQLALCHEMY (PostgresSQLAlchemyConfig): PostgreSQL SQLAlchemy configuration
         PYDANTIC_AI (PydanticAIConfig): Pydantic AI instrumentation configuration
@@ -104,8 +107,8 @@ class BaseConfig[R](BaseSettings):
         SAMAN_SHAPARAK (SamanShaparakConfig): Saman Shaparak (SEP) payment gateway configuration
         SCYLLADB (ScyllaDBConfig): ScyllaDB/Cassandra database configuration
         SQLALCHEMY (SQLAlchemyConfig): Database ORM configuration
-        SQLITE_SQLALCHEMY (SqliteSQLAlchemyConfig): SQLite SQLAlchemy configuration
-        STARROCKS_SQLALCHEMY (StarrocksSQLAlchemyConfig): Starrocks SQLAlchemy configuration
+        SQLITE_SQLALCHEMY (SQLiteSQLAlchemyConfig): SQLite SQLAlchemy configuration
+        STARROCKS_SQLALCHEMY (StarRocksSQLAlchemyConfig): StarRocks SQLAlchemy configuration
         TEMPORAL (TemporalConfig): Temporal workflow orchestration configuration
         UVICORN (UvicornConfig): Uvicorn server settings
         VAULT (VaultConfig): HashiCorp Vault connection and secrets settings
@@ -115,11 +118,11 @@ class BaseConfig[R](BaseSettings):
         >>>
         >>> class MyAppConfig(BaseConfig):
         ...     # Override defaults (APP_NAME is a built-in field)
-        ...     APP_NAME = "My Application"
-        ...     DEBUG = True
+        ...     APP_NAME: str = "My Application"
+        ...     DEBUG: bool = True
         ...
         ...     # Custom configuration
-        ...     FEATURE_FLAGS = {"new_ui": True, "advanced_search": False}
+        ...     FEATURE_FLAGS: dict[str, bool] = {"new_ui": True, "advanced_search": False}
         >>>
         >>> # Set as global configuration
         >>> config = MyAppConfig()
@@ -307,7 +310,7 @@ class BaseConfig[R](BaseSettings):
             config (BaseConfig): The configuration instance to use globally.
 
         Examples:
-            >>> my_config = MyAppConfig(BaseConfig)
+            >>> my_config = BaseConfig(APP_NAME="catalog")
             >>> BaseConfig.set_global(my_config)
         """
         if hasattr(config, "customize") and callable(config.customize):

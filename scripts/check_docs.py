@@ -118,14 +118,46 @@ def check_404(site: Path, site_url: str) -> None:
             raise SystemExit(f"Missing asset in 404.html: {url}")
 
 
+def check_reference(docs: Path, site: Path, directory_urls: bool) -> None:
+    """Require a rendered heading for each API directive and reject leaked options."""
+    for source in (docs / "api_reference").rglob("*.md"):
+        markdown = source.read_text(encoding="utf-8")
+        identifiers = re.findall(r"^::: (archipy\.\S+)", markdown, re.MULTILINE)
+        if not identifiers:
+            continue
+        url = markdown_url(source.relative_to(docs).as_posix(), directory_urls)
+        page = site / url / "index.html" if url.endswith("/") else site / url
+        output = page.read_text(encoding="utf-8")
+        if re.search(r"<p>\s*options:\s", output):
+            raise SystemExit(f"{source}: mkdocstrings options rendered as prose. Check directive indentation.")
+        headings = set(re.findall(r'<h[1-6] id="([^"]+)"', output))
+        for identifier in identifiers:
+            if identifier not in headings:
+                raise SystemExit(f"{source}: missing API heading for {identifier}")
+
+
+def check_tutorial_extras(docs: Path) -> None:
+    """Check optional dependencies named in tutorial installation examples."""
+    with (docs.parent / "pyproject.toml").open("rb") as file:
+        extras = tomllib.load(file)["project"]["optional-dependencies"]
+    for source in (docs / "tutorials").rglob("*.md"):
+        for group in re.findall(r"\barchipy\[([\w,-]+)\]", source.read_text(encoding="utf-8")):
+            for name in group.split(","):
+                if name not in extras:
+                    raise SystemExit(f"{source}: unknown ArchiPy extra {name!r}")
+
+
 def check_output(config_path: Path) -> None:
-    """Verify Mermaid diagrams, page redirects, and the custom 404."""
+    """Verify API headings, tutorial extras, diagrams, page redirects, and the custom 404."""
     with config_path.open("rb") as file:
         project = tomllib.load(file)["project"]
     site = config_path.parent / project.get("site_dir", "site")
     site_url = f"{project['site_url'].rstrip('/')}/"
     directory_urls = project.get("use_directory_urls", True)
     redirects = project["plugins"]["redirects"]["redirect_maps"]
+    docs = config_path.parent / project.get("docs_dir", "docs")
+    check_reference(docs, site, directory_urls)
+    check_tutorial_extras(docs)
 
     for source, expected in (("index.md", 1), ("getting-started/concepts.md", 2)):
         url = urljoin(site_url, markdown_url(source, directory_urls))
@@ -156,7 +188,7 @@ def check_output(config_path: Path) -> None:
             raise SystemExit(f"Invalid generated redirect: {old} -> {new}")
 
     check_404(site, site_url)
-    print(f"Verified Mermaid diagram markup, redirects, and 404 links and assets under {site_url}")
+    print(f"Verified API headings, tutorial extras, Mermaid diagrams, redirects, and 404 links and assets under {site_url}")
 
 
 @contextmanager

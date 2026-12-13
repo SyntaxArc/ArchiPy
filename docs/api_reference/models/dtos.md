@@ -14,34 +14,32 @@ Base DTO classes providing common fields and validators inherited by domain-spec
 
 ::: archipy.models.dtos.base_dtos
     options:
-      heading_level: 3
       show_source: false
 
 ## Base Protobuf DTO
 
-Base DTO class for Protobuf-backed data transfer objects, bridging gRPC and Pydantic models.
+Convert between Pydantic models and gRPC messages with [Protobuf DTOs](../../tutorials/models/protobuf_dtos.md).
 
 ::: archipy.models.dtos.base_protobuf_dto
     options:
-      heading_level: 3
       show_source: false
 
 ## Pagination DTO
 
-DTOs for pagination input and output, including page number, page size, and total count fields.
+`PaginationDTO` uses one-based pages. The default page size is 10 and the maximum is 100.
+The offset is `(page - 1) * page_size`. The page depth limit applies to `page * page_size`.
 
 ::: archipy.models.dtos.pagination_dto
     options:
-      heading_level: 3
       show_source: false
 
 ## Sort DTO
 
-DTOs for expressing sort order in list/search requests.
+`SortDTO` accepts a column name or enum member and a [sort order](types.md#sort-order-type).
+It defaults to `created_at` in descending order.
 
 ::: archipy.models.dtos.sort_dto
     options:
-      heading_level: 3
       show_source: false
 
 ## Search Input DTO
@@ -50,16 +48,15 @@ DTO for structured search input combining filter, sort, and pagination parameter
 
 ::: archipy.models.dtos.search_input_dto
     options:
-      heading_level: 3
       show_source: false
 
 ## Search Output DTO
 
-Base DTOs for paged search outputs, with `total_count` and the computed `total_count_estimated`.
+`SearchOutputDTO` flags totals above the configured threshold. `ExactSearchOutputDTO` always reports
+`total_count_estimated=False`. See [SQLAlchemy Search Totals](../../tutorials/adapters/sqlalchemy.md).
 
 ::: archipy.models.dtos.search_output_dto
     options:
-      heading_level: 3
       show_source: false
 
 ## Range DTOs
@@ -68,16 +65,14 @@ DTOs for expressing numeric and date range filters in queries.
 
 ::: archipy.models.dtos.range_dtos
     options:
-      heading_level: 3
       show_source: false
 
 ## Email DTOs
 
-DTOs for composing email messages including recipients, subject, body, and attachments.
+Attachment metadata, content and size limits for [email delivery](../adapters/email.md).
 
 ::: archipy.models.dtos.email_dtos
     options:
-      heading_level: 3
       show_source: false
 
 ## Rate Limit Window DTO
@@ -86,9 +81,7 @@ DTO for a single rate-limit tier: maximum calls within a time window.
 
 ::: archipy.models.dtos.rate_limit_window_dto
     options:
-      heading_level: 3
       show_source: false
-
 
 ## RediSearch DTOs
 
@@ -96,7 +89,6 @@ DTOs for RediSearch index schemas, document upserts, queries, aggregations, and 
 
 ::: archipy.models.dtos.redis.search
     options:
-      heading_level: 3
       show_source: false
 
 ## Keycloak DTOs
@@ -107,5 +99,33 @@ DTOs keep unknown fields; request DTOs reject them.
 
 ::: archipy.models.dtos.keycloak
     options:
-      heading_level: 3
+      show_source: false
+
+## Payment DTOs
+
+The [payment gateways](../adapters/payment_gateways.md) use separate request and response types.
+Import from the module for your gateway, even when class names match.
+
+::: archipy.models.dtos.parsian_ipg_dtos
+    options:
+      show_source: false
+
+::: archipy.models.dtos.saman_ipg_dtos
+    options:
+      show_source: false
+
+## Vault leases
+
+Lease identifiers, duration and renewal information for the [Vault adapter](../adapters/vault.md).
+
+::: archipy.models.dtos.vault_lease_dto
+    options:
+      show_source: false
+
+## OpenTelemetry instruments
+
+gRPC server metric instruments associated with a meter provider.
+
+::: archipy.models.dtos.otel_dtos
+    options:
       show_source: false

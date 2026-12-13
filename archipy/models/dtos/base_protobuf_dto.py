@@ -21,7 +21,8 @@ except ImportError:
 class BaseProtobufDTO(BaseDTO):
     """A base DTO that can be converted to and from a Protobuf message.
 
-    Requires 'google-protobuf' to be installed.
+    Requires the `protobuf` package, included in `archipy[grpc]`. Subclasses set
+    `_proto_class` to the corresponding generated message class.
     """
 
     _proto_class: ClassVar[type[Message] | None] = None
@@ -35,7 +36,19 @@ class BaseProtobufDTO(BaseDTO):
 
     @classmethod
     def from_proto(cls, request: Message) -> Self:
-        """Converts a Protobuf message into a Pydantic DTO instance."""
+        """Validate a Protobuf message as this DTO.
+
+        Args:
+            request: An instance of the generated message class assigned to `_proto_class`.
+
+        Returns:
+            A validated DTO using the original Protobuf field names.
+
+        Raises:
+            InternalError: The DTO has no mapped message class.
+            InvalidEntityTypeError: The message has a different type.
+            ValidationError: A field fails Pydantic validation.
+        """
         if cls._proto_class is None:
             raise InternalError(error_code="PROTO_CLASS_NOT_MAPPED", additional_data={"class_name": cls.__name__})
 
@@ -54,7 +67,15 @@ class BaseProtobufDTO(BaseDTO):
         return cls.model_validate(input_data)
 
     def to_proto(self) -> Message:
-        """Converts the Pydantic DTO instance into a Protobuf message."""
+        """Build a message from the JSON representation of this DTO.
+
+        Returns:
+            A new instance of the mapped Protobuf message class.
+
+        Raises:
+            InternalError: The DTO has no mapped message class.
+            ParseError: The serialized data does not match the Protobuf schema.
+        """
         if self._proto_class is None:
             raise InternalError(
                 error_code="PROTO_CLASS_NOT_MAPPED",

@@ -19,14 +19,11 @@ Configure the MinIO adapter via environment variables or a `MinioConfig` object.
 
 ### Environment Variables
 
-!!! warning
-    `minioadmin` is the MinIO default credential. Use it for local development only, and load real access and secret
-    keys from the environment or a secrets store.
+Supply `MINIO__ACCESS_KEY` and `MINIO__SECRET_KEY` through the process environment or a secret store.
+Put the endpoint settings in `.env`. The local example assumes a development server on port 9000.
 
 ```bash
 MINIO__ENDPOINT=localhost:9000
-MINIO__ACCESS_KEY=minioadmin
-MINIO__SECRET_KEY=minioadmin
 MINIO__SECURE=false
 MINIO__REGION=us-east-1
 ```
@@ -38,12 +35,14 @@ for a non-local host or `VERIFY_SSL` is disabled. Credentials are excluded from 
 ### Direct Configuration
 
 ```python
+import os
+
 from archipy.configs.config_template import MinioConfig
 
 config = MinioConfig(
     ENDPOINT="localhost:9000",
-    ACCESS_KEY="minioadmin",
-    SECRET_KEY="minioadmin",  # noqa: S106
+    ACCESS_KEY=os.environ["MINIO__ACCESS_KEY"],
+    SECRET_KEY=os.environ["MINIO__SECRET_KEY"],
     SECURE=False,
 )
 ```
@@ -75,21 +74,14 @@ MINIO__PROXIES='{"https": "http://proxy:3128"}'
 
 ```python
 from archipy.adapters.minio.adapters import MinioAdapter
+from archipy.configs.base_config import BaseConfig
 
 # Use global configuration
+BaseConfig.set_global(BaseConfig())
 minio = MinioAdapter()
-
-# Or provide specific configuration
-from archipy.configs.config_template import MinioConfig
-
-custom_config = MinioConfig(
-    ENDPOINT="play.min.io:9000",
-    ACCESS_KEY="your-access-key",
-    SECRET_KEY="your-secret-key",
-    SECURE=True
-)
-minio = MinioAdapter(custom_config)
 ```
+
+For the direct configuration above, use `MinioAdapter(config)`.
 
 ### Bucket Operations
 

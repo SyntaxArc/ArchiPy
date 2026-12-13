@@ -8,14 +8,14 @@ description: API reference for the Redis adapter ports, adapters, RediSearch han
 The `redis` adapter provides a complete Redis integration including the concrete adapter, its abstract port interface,
 index-bound RediSearch handles, and a mock implementation for testing.
 
+[Redis tutorial](../../tutorials/adapters/redis.md) · [`RedisConfig`](../configs.md#archipy.configs.config_template.RedisConfig)
+· [Search DTOs](../models/dtos.md#redisearch-dtos)
+
 ## Ports
 
 Abstract port interface defining the Redis adapter contract.
 
 ::: archipy.adapters.redis.ports
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Adapters
 
@@ -23,18 +23,12 @@ Concrete Redis adapter wrapping the Redis client with ArchiPy conventions for ca
 management.
 
 ::: archipy.adapters.redis.adapters
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Search Ports
 
 Abstract port interfaces for index-bound RediSearch operations (sync and async).
 
 ::: archipy.adapters.redis.search_ports
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Search Adapters
 
@@ -43,15 +37,11 @@ encoding. Supports `FLAT`, `HNSW`, and `SVS-VAMANA` vector indexes, KNN and `VEC
 tuning parameters including cluster `shard_k_ratio`.
 
 ::: archipy.adapters.redis.search
-options:
-show_root_toc_entry: false
-heading_level: 3
 
 ## Mocks
 
-In-memory mock implementation of the Redis port for use in unit tests and BDD scenarios.
+`RedisMock` and `AsyncRedisMock` use `fakeredis`. Install `archipy[redis,fakeredis]`.
+See [BDD testing](../../tutorials/testing_strategy.md#testing-with-mock-adapters-when-a-mock-is-acceptable)
+for the limits of an in-memory implementation.
 
 ::: archipy.adapters.redis.mocks
-options:
-show_root_toc_entry: false
-heading_level: 3

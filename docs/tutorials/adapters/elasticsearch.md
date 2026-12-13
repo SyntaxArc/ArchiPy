@@ -14,9 +14,7 @@ management with proper error handling and Python 3.14+ type hints.
 uv add "archipy[elasticsearch]"
 ```
 
-!!! tip
-    The Elasticsearch adapter is an optional extra. Only install it when you need Elasticsearch support to keep
-    your environment lean.
+For the asynchronous client, install `archipy[elasticsearch-async]`.
 
 ## Configuration
 
@@ -24,16 +22,17 @@ Configure Elasticsearch via environment variables or an `ElasticsearchConfig` ob
 
 ### Environment Variables
 
-!!! warning
-    Keep `ELASTIC__AUTH__PASSWORD` and `ELASTIC__AUTH__API_SECRET` out of source control. Prefer API key authentication over
-    basic auth.
+Set one authentication method in the process environment. For API keys, supply both
+`ELASTIC__AUTH__API_KEY` and `ELASTIC__AUTH__API_SECRET`. Alternatives are
+`ELASTIC__AUTH__USER_NAME` with `ELASTIC__AUTH__PASSWORD`, or `ELASTIC__AUTH__BEARER` on its own.
+Use `ELASTIC__CLOUD_ID` in place of `ELASTIC__HOSTS` for Elastic Cloud.
 
 !!! note
-    The config defaults are `REQUEST_TIMEOUT=1.0` seconds and `MAX_RETRIES=1`. The values below are examples; raise the
+    The config defaults are `REQUEST_TIMEOUT=1.0` seconds and `RETRY.MAX_RETRIES=1`. The values below are examples; raise the
     timeout for slow queries such as large aggregations and bulk requests.
 
 !!! warning "Retries and idempotency"
-    Retries apply to timeouts and `RETRY_ON_STATUS` codes. The adapter disables retries (`max_retries=0`) for an
+    Retries apply to timeouts and `RETRY.ON_STATUS` codes. The adapter disables retries (`max_retries=0`) for an
     `index` call without a `doc_id` and for an `update` call with a `script`, because replaying them after a
     timeout can duplicate a document or apply the script twice.
 
@@ -41,30 +40,14 @@ Configure Elasticsearch via environment variables or an `ElasticsearchConfig` ob
 # Basic connection
 ELASTIC__HOSTS='["https://localhost:9200"]'
 
-# Basic auth (alternative to API key)
-ELASTIC__AUTH__USER_NAME=elastic
-ELASTIC__AUTH__PASSWORD=your-password
-
-# API key auth (preferred over basic auth)
-ELASTIC__AUTH__API_KEY=your-api-key-id
-ELASTIC__AUTH__API_SECRET=your-api-key-secret
-
-# Bearer token / OIDC auth (exclusive with API key and basic auth)
-ELASTIC__AUTH__BEARER=your-token
-
-# Elastic Cloud (replaces HOSTS)
-ELASTIC__CLOUD_ID=name:base64-cloud-id
-
 # Request metadata
 ELASTIC__OPAQUE_ID=billing-service          # sent as X-Opaque-Id
 ELASTIC__HEADERS='{"X-Team": "core"}'
 
 # TLS/SSL
 ELASTIC__TLS__VERSION=772                    # ssl.TLSVersion value (772 = TLS 1.3)
-ELASTIC__TLS__CA_CERTS=/path/to/ca.crt
+# ELASTIC__TLS__CA_CERTS=/path/to/ca.crt
 ELASTIC__TLS__VERIFY_CERTS=true
-
-# Raise ArchiPy errors instead of raw elasticsearch-py exceptions (default false, will become true)
 
 # Connection behaviour
 ELASTIC__REQUEST_TIMEOUT=5.0
@@ -83,6 +66,7 @@ ELASTIC__IGNORE_STATUS='[404]'               # status codes not raised as errors
 
 ```python
 import logging
+import os
 
 from archipy.configs.config_template import ElasticsearchConfig
 from archipy.models.errors import ConfigurationError
@@ -94,17 +78,21 @@ try:
     es_config = ElasticsearchConfig(
         HOSTS=["https://localhost:9200"],
         # API key auth (takes precedence over HTTP basic auth)
-        AUTH={"API_KEY": "my-key-id", "API_SECRET": "my-key-secret"}, TLS={"CA_CERTS": "/path/to/ca.crt", "VERIFY_CERTS": True}, RETRY={"MAX_RETRIES": 3, "ON_TIMEOUT": True, "ON_STATUS": (429, 502, 503, 504)},
-          # type: ignore[arg-type]
+        AUTH={
+            "API_KEY": os.environ["ELASTIC__AUTH__API_KEY"],
+            "API_SECRET": os.environ["ELASTIC__AUTH__API_SECRET"],
+        },
         # TLS
+        TLS={"VERIFY_CERTS": True},
         # Timeouts and retries
+        RETRY={"MAX_RETRIES": 3, "ON_TIMEOUT": True, "ON_STATUS": (429, 502, 503, 504)},
         REQUEST_TIMEOUT=5.0,
         # Connection pool
         CONNECTIONS_PER_NODE=10,
         HTTP_COMPRESS=True,
     )
 except ValidationError as e:
-    logger.error(f"Invalid Elasticsearch configuration: {e}")
+    logger.error("Invalid Elasticsearch configuration")
     raise ConfigurationError() from e
 else:
     logger.info("Elasticsearch configuration created successfully")
@@ -115,7 +103,7 @@ else:
 The config rejects (`InvalidArgumentError`) a username without a password (and the reverse), an API key without a
 secret (and the reverse), and `CLIENT_KEY` without `CLIENT_CERT`. It logs a warning when credentials are used with an
 `http://` host or with `VERIFY_CERTS=false`. `NODE_SELECTOR_CLASS` accepts only `round_robin` or `random`. When only
-`RETRY_BACKOFF_BASE` is set, `RETRY_BACKOFF_CAP` defaults to the larger of the base and 30 seconds, because the client
+`RETRY.BACKOFF_BASE` is set, `RETRY.BACKOFF_CAP` defaults to the larger of the base and 30 seconds, because the client
 needs both values to back off.
 
 ### Error Mapping
@@ -147,9 +135,11 @@ Call `adapter.close()` (or `await async_adapter.aclose()`) on shutdown to releas
     import logging
 
     from archipy.adapters.elasticsearch.adapters import ElasticsearchAdapter
+    from archipy.configs.base_config import BaseConfig
     from archipy.models.errors import InternalError
 
     logger = logging.getLogger(__name__)
+    BaseConfig.set_global(BaseConfig())
 
     # Uses global config (BaseConfig.global_config().ELASTIC)
     try:
@@ -178,16 +168,21 @@ Call `adapter.close()` (or `await async_adapter.aclose()`) on shutdown to releas
     import logging
 
     from archipy.adapters.elasticsearch.adapters import AsyncElasticsearchAdapter
+    from archipy.configs.base_config import BaseConfig
     from archipy.models.errors import InternalError
 
     logger = logging.getLogger(__name__)
+    BaseConfig.set_global(BaseConfig())
 
 
     async def main() -> None:
         try:
             es = AsyncElasticsearchAdapter()
-            pong = await es.ping()
-            logger.info(f"Cluster reachable: {pong}")
+            try:
+                pong = await es.ping()
+                logger.info("Cluster reachable: %s", pong)
+            finally:
+                await es.aclose()
         except InternalError as e:
             logger.error(f"Elasticsearch connection failed: {e}")
             raise
@@ -838,7 +833,7 @@ The repository pattern, index alias strategy, connection health check and OpenTe
 ### Sniffing warnings
 
 - `ElasticsearchConfig` logs a warning when sniffing is enabled with a single non-localhost host — this may bypass
-  load balancers. Disable sniffing (`SNIFF_ON_START=False`, `SNIFF_BEFORE_REQUESTS=False`) when connecting through
+  load balancers. Disable sniffing (`SNIFF_ON_START=False`, `SNIFFING.BEFORE_REQUESTS=False`) when connecting through
   a load balancer or Elastic Cloud.
 
 ### Auth, cloud and request options
@@ -856,7 +851,7 @@ The repository pattern, index alias strategy, connection health check and OpenTe
 ### Node pool options
 
 - `NODE_SELECTOR_CLASS`, `DEAD_NODE_BACKOFF_FACTOR` and `MAX_DEAD_NODE_BACKOFF` are passed to the client transport.
-- `MIN_DELAY_BETWEEN_SNIFFING` is passed only when `SNIFF_BEFORE_REQUESTS=True`, because the client turns on
+- `MIN_DELAY_BETWEEN_SNIFFING` is passed only when `SNIFFING.BEFORE_REQUESTS=True`, because the client turns on
   sniffing before requests whenever it receives this option.
 - `IGNORE_STATUS` is applied to the client through `options(ignore_status=...)`; matching responses are returned
   instead of raising an error.

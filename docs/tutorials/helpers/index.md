@@ -1,22 +1,26 @@
 ---
 title: Helper Tutorials
-description: Overview and index of all ArchiPy helper tutorials.
+description: Choose a helper by task and find its examples, settings and API reference.
 ---
 
 # Helper Tutorials
 
-ArchiPy provides a variety of helper utilities to simplify common development tasks.
+Start with the behavior you want to add. Each example links to the API for its arguments and return types.
 
 ## Available Helpers
 
-| Helper Type                     | Purpose                          | Example                          |
-|---------------------------------|----------------------------------|----------------------------------|
-| [Decorators](decorators.md)     | Function and method enhancements | Timing, retry, deprecation       |
-| [Interceptors](interceptors.md) | Communication layer handlers     | gRPC tracing, rate limiting      |
-| [Metaclasses](metaclasses.md)   | Custom class behavior            | Singletons, registries           |
-| [Utils](utils.md)               | General-purpose utilities        | Date/time, file, string handlers |
+| Task | Example | API |
+|---|---|---|
+| Retry a transient failure | [Retry decorator](decorators.md#retry-decorator) | [Retry policy](../../api_reference/helpers/decorators.md#retry) |
+| Cache a result in one process | [Cache hits and invalidation](../cache.md) | [`ttl_cache`](../../api_reference/helpers/decorators.md#cache) |
+| Commit or roll back a transaction | [Transaction decorators](decorators.md#sqlalchemy-transaction-decorators) | [SQLAlchemy atomic decorators](../../api_reference/adapters/base.md#atomic-transaction-decorators) |
+| Map exceptions to API responses | [Error handling](../error_handling.md) | [Error helpers](../../api_reference/helpers/errors.md) |
+| Limit gRPC calls | [Server interceptors](interceptors.md#rate-limiting-interceptor) | [Rate limiting](../../api_reference/helpers/interceptors.md#rate_limit) |
+| Reuse an instance | [Singleton metaclass](metaclasses.md) | [`Singleton`](../../api_reference/helpers/metaclasses.md#singleton) |
+| Normalize text or work with dates | [Utilities](utils.md) | [Utility classes](../../api_reference/helpers/utils.md) |
+| Trace requests and jobs | [Observability](../observability.md) | [Tracing](../../api_reference/helpers/decorators.md#tracing) |
 
 ## See Also
 
-- [API Reference - Helpers](../../api_reference/helpers/index.md) - Full helpers API documentation
-- [Tutorials Overview](../index.md) - Overview of all tutorials
+- [Installation](../../getting-started/installation.md) for optional dependencies
+- [Tutorials](../index.md) for application patterns and integrations

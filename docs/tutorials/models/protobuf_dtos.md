@@ -1,43 +1,36 @@
 ---
 title: Protobuf DTOs
-description: Practical examples for using ArchiPy Protobuf Data Transfer Objects.
+description: Generate a Python message, validate it with BaseProtobufDTO and check that all fields survive a round trip.
 ---
 
 # Protobuf DTOs
 
-This guide demonstrates how to use the `BaseProtobufDTO` class to create Data Transfer Objects that can seamlessly
-convert between Pydantic models and Google Protocol Buffer messages.
+Convert a generated Protobuf message into a Pydantic DTO and back. The final check compares
+the entire message, including a timestamp and a default-valued boolean. No gRPC server is required.
 
 ## Overview
 
-The `BaseProtobufDTO` provides a bridge between Pydantic DTOs and Protocol Buffers, enabling:
-
-- **Bidirectional Conversion**: Convert from protobuf messages to Pydantic DTOs and vice versa
-- **Type Safety**: Maintain type safety throughout the conversion process
-- **Dependency Management**: Graceful handling when protobuf dependencies are not available
-- **Validation**: Leverage Pydantic's validation capabilities with protobuf data
+[`BaseProtobufDTO.from_proto()`](../../api_reference/models/dtos.md#archipy.models.dtos.base_protobuf_dto.BaseProtobufDTO.from_proto)
+checks the message type and validates its fields with Pydantic. `to_proto()` converts the DTO’s JSON
+representation into a new message of the class named by `_proto_class`.
 
 ## Prerequisites
 
-To use `BaseProtobufDTO`, you need to install the protobuf extra:
+In a Python 3.14+ project, install the runtime and a development copy of the Protobuf compiler.
 
 ```bash
 uv add "archipy[grpc]"
-# or install google-protobuf directly if not using gRPC:
-uv add google-protobuf
+uv add --dev protoc-wheel-0
 ```
 
-Or install the protobuf dependency directly:
-
-```bash
-uv add google-protobuf
-```
+If you already have a compatible `protoc` on your path, skip the second command.
+For message conversion alone, `uv add archipy protobuf` supplies the runtime without the gRPC stack.
 
 ## Basic Usage
 
 ### 1. Define Your Protobuf Message
 
-First, define your protobuf message (e.g., `user.proto`):
+Save the following as `user.proto`. The `created_at` field holds whole seconds since the Unix epoch.
 
 ```protobuf
 syntax = "proto3";
@@ -53,432 +46,233 @@ message User {
   bool is_active = 6;
   int64 created_at = 7;
 }
+
+message UserList {
+  repeated User users = 1;
+  int32 total_count = 2;
+}
 ```
 
 ### 2. Generate Python Code
 
-Generate the Python protobuf code:
+Run the compiler in the directory containing `user.proto`.
 
 ```bash
-protoc --python_out=. user.proto
+uv run protoc --python_out=. user.proto
 ```
 
-This creates `user_pb2.py` with your `User` message class.
+You should now have `user_pb2.py` with both `User` and `UserList`. Regenerate this file whenever
+you change the schema.
 
 ### 3. Create Your DTO
 
+Save this as `user_dto.py` beside the generated module. Match the names in `user.proto`.
+Keep `created_at` as an integer so the value written back to the message stays in seconds.
+
 ```python
-import logging
-from datetime import datetime
+# user_dto.py
 from typing import ClassVar
+
+from pydantic import Field
 
 from archipy.models.dtos.base_protobuf_dto import BaseProtobufDTO
 from user_pb2 import User as UserProto
 
-# Configure logging
-logger = logging.getLogger(__name__)
-
 
 class UserProtobufDTO(BaseProtobufDTO):
-    """User DTO that can convert to/from protobuf messages."""
+    """Validated fields of a user message."""
 
-    # Specify the protobuf message class
-    _proto_class: ClassVar[type[UserProto] | None] = UserProto
+    _proto_class: ClassVar[type[UserProto]] = UserProto
 
-    id: str
+    id: str = Field(min_length=1)
     username: str
     email: str
     first_name: str
     last_name: str
     is_active: bool
-    created_at: datetime
+    created_at: int
 ```
 
 ### 4. Convert Between Formats
 
+Save this as `round_trip.py`. Omitting `is_active` exercises the default value of a proto3 boolean.
+
 ```python
-# Create a protobuf message
-proto_user = UserProto(
-    id="123",
-    username="john_doe",
-    email="john@example.com",
-    first_name="John",
-    last_name="Doe",
-    is_active=True,
-    created_at=int(datetime.now().timestamp())
+# round_trip.py
+import logging
+
+from user_dto import UserProtobufDTO
+from user_pb2 import User
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+logger = logging.getLogger(__name__)
+
+original = User(
+    id="42",
+    username="ada",
+    email="ada@example.com",
+    first_name="Ada",
+    last_name="Lovelace",
+    created_at=1_700_000_000,
 )
-
-# Convert protobuf to DTO
-try:
-    user_dto = UserProtobufDTO.from_proto(proto_user)
-except Exception as e:
-    logger.error(f"Failed to convert from proto: {e}")
-    raise
-else:
-    logger.info(f"User: {user_dto.first_name} {user_dto.last_name}")
-    logger.info(f"Email: {user_dto.email}")
-
-# Convert DTO back to protobuf
-try:
-    converted_proto = user_dto.to_proto()
-except Exception as e:
-    logger.error(f"Failed to convert to proto: {e}")
-    raise
-else:
-    assert converted_proto.id == proto_user.id
-    logger.info("Round-trip conversion successful")
+dto = UserProtobufDTO.from_proto(original)
+assert dto.is_active is False
+assert dto.created_at == 1_700_000_000
+assert dto.to_proto() == original
+logger.info("Round trip passed for user %s", dto.id)
 ```
+
+Run `uv run python round_trip.py`. Expect `Round trip passed for user 42`.
+Try changing the ID to an empty string. The `min_length` rule rejects the message before conversion back to Protobuf.
 
 ## Advanced Usage
 
 ### Custom Field Mapping
 
-You can customize field mapping by overriding the conversion methods:
+If your application needs a datetime, convert the timestamp at the boundary. A plain property keeps
+the serialized field an integer and avoids adding an unknown field to the outgoing message.
 
 ```python
-import logging
-from datetime import datetime
-from typing import ClassVar
+from datetime import UTC, datetime
 
-from archipy.models.dtos.base_protobuf_dto import BaseProtobufDTO
-from user_pb2 import User as UserProto
-
-# Configure logging
-logger = logging.getLogger(__name__)
+from user_dto import UserProtobufDTO
 
 
-class UserProtobufDTO(BaseProtobufDTO):
-    """User DTO with custom field mapping."""
+class TimestampedUserDTO(UserProtobufDTO):
+    """Expose the creation time as a UTC datetime."""
 
-    _proto_class: ClassVar[type[UserProto] | None] = UserProto
-
-    id: str
-    username: str
-    email: str
-    first_name: str
-    last_name: str
-    is_active: bool
-    created_at: datetime
-
-    @classmethod
-    def from_proto(cls, request: UserProto) -> "UserProtobufDTO":
-        """Custom conversion from protobuf with field mapping."""
-        # Convert timestamp to datetime
-        created_at = datetime.fromtimestamp(request.created_at)
-
-        return cls(
-            id=request.id,
-            username=request.username,
-            email=request.email,
-            first_name=request.first_name,
-            last_name=request.last_name,
-            is_active=request.is_active,
-            created_at=created_at
-        )
-
-    def to_proto(self) -> UserProto:
-        """Custom conversion to protobuf with field mapping."""
-        return UserProto(
-            id=self.id,
-            username=self.username,
-            email=self.email,
-            first_name=self.first_name,
-            last_name=self.last_name,
-            is_active=self.is_active,
-            created_at=int(self.created_at.timestamp())
-        )
+    @property
+    def created_datetime(self) -> datetime:
+        """Convert whole Unix seconds to UTC."""
+        return datetime.fromtimestamp(self.created_at, tz=UTC)
 ```
 
 ### Nested DTOs
 
-For complex nested structures:
+For a repeated message, use a list of the corresponding DTO. Pydantic validates each item.
 
 ```python
-import logging
 from typing import ClassVar
 
 from archipy.models.dtos.base_protobuf_dto import BaseProtobufDTO
-from user_pb2 import User as UserProto, UserList as UserListProto
-
-# Configure logging
-logger = logging.getLogger(__name__)
-
-
-class UserProtobufDTO(BaseProtobufDTO):
-    """User DTO."""
-
-    _proto_class: ClassVar[type[UserProto] | None] = UserProto
-
-    id: str
-    username: str
-    email: str
+from user_dto import UserProtobufDTO
+from user_pb2 import User, UserList
 
 
 class UserListProtobufDTO(BaseProtobufDTO):
-    """List of users DTO."""
+    """A page of users and its total count."""
 
-    _proto_class: ClassVar[type[UserListProto] | None] = UserListProto
+    _proto_class: ClassVar[type[UserList]] = UserList
 
     users: list[UserProtobufDTO]
     total_count: int
 
-    @classmethod
-    def from_proto(cls, request: UserListProto) -> "UserListProtobufDTO":
-        """Convert from protobuf with nested DTOs."""
-        users = [UserProtobufDTO.from_proto(user) for user in request.users]
 
-        return cls(
-            users=users,
-            total_count=request.total_count
-        )
-
-    def to_proto(self) -> UserListProto:
-        """Convert to protobuf with nested DTOs."""
-        users = [user.to_proto() for user in self.users]
-
-        return UserListProto(
-            users=users,
-            total_count=self.total_count
-        )
+page = UserList(users=[User(id="42", username="ada")], total_count=1)
+result = UserListProtobufDTO.from_proto(page)
+assert result.users[0].username == "ada"
+assert result.to_proto() == page
 ```
 
 ### Error Handling
 
-The `BaseProtobufDTO` includes built-in error handling:
-
-```python
-# When protobuf is not installed
-try:
-    user_dto = UserProtobufDTO(id="123", username="test")
-except RuntimeError as e:
-    logger.error(f"Protobuf not available: {e}")
-    # Handle gracefully - maybe use regular DTOs
-    raise
-
-# When _proto_class is not set
-class IncompleteProtobufDTO(BaseProtobufDTO):
-    id: str
-    # Missing _proto_class
-
-try:
-    dto = IncompleteProtobufDTO(id="123")
-    proto = dto.to_proto()  # Raises NotImplementedError
-except NotImplementedError as e:
-    logger.error(f"Proto class not configured: {e}")
-    raise
-```
+| Failure | Exception | Check |
+|---|---|---|
+| Construct a DTO without the Protobuf runtime | `ConfigurationError` | Install `protobuf` or `archipy[grpc]` |
+| Convert without assigning `_proto_class` | `InternalError` | Map the DTO to its generated message class |
+| Pass a different message type to `from_proto()` | `InvalidEntityTypeError` | Compare the input type with `_proto_class` |
+| Pass a message that violates a DTO constraint | `pydantic.ValidationError` | Check the field path and the validation rule |
 
 ## Best Practices
 
-### 1. Always Set `_proto_class`
-
-```python
-class GoodProtobufDTO(BaseProtobufDTO):
-    _proto_class: ClassVar[type[YourProto] | None] = YourProto
-    # ... fields
-
-class BadProtobufDTO(BaseProtobufDTO):
-    # Missing _proto_class - will raise NotImplementedError
-    pass
-```
-
-### 2. Handle Optional Dependencies
-
-```python
-try:
-    from archipy.models.dtos.base_protobuf_dto import BaseProtobufDTO
-    PROTOBUF_AVAILABLE = True
-except ImportError:
-    PROTOBUF_AVAILABLE = False
-
-if PROTOBUF_AVAILABLE:
-    BaseClass = BaseProtobufDTO
-else:
-    BaseClass = BaseDTO  # type: ignore[name-defined]  # Fallback to regular DTO
-```
-
-### 3. Use Type Annotations
-
-```python
-from typing import ClassVar
-
-class UserProtobufDTO(BaseProtobufDTO):
-    _proto_class: ClassVar[type[UserProto] | None] = UserProto
-    # Always use proper type annotations
-```
-
-### 4. Validate Data
-
-```python
-from pydantic import Field
-
-class UserProtobufDTO(BaseProtobufDTO):
-    _proto_class: ClassVar[type[UserProto] | None] = UserProto
-
-    id: str = Field(..., description="User unique identifier")
-    email: str = Field(..., description="User email address")
-
-    # Pydantic validation will run during conversion
-```
+- Use `ClassVar` for `_proto_class` so it stays out of the serialized payload.
+- Give fields with explicit presence a default in the DTO if the sender may omit them.
+- Check both directions after a schema change. A successful read alone can miss a write-side type mismatch.
 
 ## Integration with Services
 
 ### gRPC Service Example
 
+For a generated unary method that takes and returns a `User`, convert at the service boundary.
+The following function accepts the RPC callable so it can also run locally.
+
 ```python
-import logging
-from typing import ClassVar
+from collections.abc import Callable
 
-from archipy.models.dtos.base_protobuf_dto import BaseProtobufDTO
-from user_pb2 import User as UserProto
-
-# Configure logging
-logger = logging.getLogger(__name__)
+from user_dto import UserProtobufDTO
+from user_pb2 import User
 
 
-class UserProtobufDTO(BaseProtobufDTO):
-    _proto_class: ClassVar[type[UserProto] | None] = UserProto
-
-    id: str
-    username: str
-    email: str
-
-
-class UserService:
-    def create_user(self, user_dto: UserProtobufDTO) -> UserProtobufDTO:
-        """Create a user via gRPC."""
-        try:
-            # Convert DTO to protobuf for gRPC call
-            proto_user = user_dto.to_proto()
-
-            # Make gRPC call
-            response_proto = self.grpc_client.CreateUser(proto_user)
-
-            # Convert response back to DTO
-            result = UserProtobufDTO.from_proto(response_proto)
-        except Exception as e:
-            logger.error(f"Failed to create user: {e}")
-            raise
-        else:
-            logger.info(f"User created: {result.username}")
-            return result
-
-    def get_user(self, user_id: str) -> UserProtobufDTO:
-        """Get a user via gRPC."""
-        try:
-            # Make gRPC call
-            proto_user = self.grpc_client.GetUser(user_id)
-
-            # Convert to DTO
-            result = UserProtobufDTO.from_proto(proto_user)
-        except Exception as e:
-            logger.error(f"Failed to get user: {e}")
-            raise
-        else:
-            logger.info(f"User retrieved: {result.username}")
-            return result
+def create_user(request: UserProtobufDTO, rpc: Callable[[User], User]) -> UserProtobufDTO:
+    """Validate the reply from a unary CreateUser call."""
+    message = request.to_proto()
+    assert isinstance(message, User)
+    return UserProtobufDTO.from_proto(rpc(message))
 ```
+
+Pass `stub.CreateUser` from your own generated service. The sample schema defines messages only.
 
 ## Testing
 
 ### Unit Tests
 
-```python
-import pytest
-from datetime import datetime
+To check the conversion with Behave, install `uv add --dev "archipy[behave]"` and save the next two
+files alongside your project’s Python modules, using the paths shown.
 
-from archipy.models.dtos.base_protobuf_dto import BaseProtobufDTO
-from user_pb2 import User as UserProto
+```gherkin
+# features/user_message.feature
+Feature: User messages
 
-
-class TestUserProtobufDTO:
-    def test_from_proto(self):
-        # Arrange
-        proto_user = UserProto(
-            id="123",
-            username="test_user",
-            email="test@example.com"
-        )
-
-        # Act
-        user_dto = UserProtobufDTO.from_proto(proto_user)
-
-        # Assert
-        assert user_dto.id == "123"
-        assert user_dto.username == "test_user"
-        assert user_dto.email == "test@example.com"
-
-    def test_to_proto(self):
-        # Arrange
-        user_dto = UserProtobufDTO(
-            id="123",
-            username="test_user",
-            email="test@example.com"
-        )
-
-        # Act
-        proto_user = user_dto.to_proto()
-
-        # Assert
-        assert proto_user.id == "123"
-        assert proto_user.username == "test_user"
-        assert proto_user.email == "test@example.com"
-
-    def test_round_trip_conversion(self):
-        # Arrange
-        original_dto = UserProtobufDTO(
-            id="123",
-            username="test_user",
-            email="test@example.com"
-        )
-
-        # Act
-        proto_user = original_dto.to_proto()
-        converted_dto = UserProtobufDTO.from_proto(proto_user)
-
-        # Assert
-        assert converted_dto.id == original_dto.id
-        assert converted_dto.username == original_dto.username
-        assert converted_dto.email == original_dto.email
+  Scenario: Preserve the creation timestamp
+    Given a user created at 1700000000
+    When I convert the message to a DTO and back
+    Then the returned timestamp is 1700000000
 ```
+
+```python
+# features/steps/user_message_steps.py
+from behave import given, then, when
+from behave.runner import Context
+
+from user_dto import UserProtobufDTO
+from user_pb2 import User
+
+
+@given("a user created at {seconds:d}")
+def make_user(context: Context, seconds: int) -> None:
+    """Create the input message."""
+    context.user = User(id="42", created_at=seconds)
+
+
+@when("I convert the message to a DTO and back")
+def convert_user(context: Context) -> None:
+    """Round-trip the generated message."""
+    context.result = UserProtobufDTO.from_proto(context.user).to_proto()
+
+
+@then("the returned timestamp is {seconds:d}")
+def check_timestamp(context: Context, seconds: int) -> None:
+    """Verify that the unit and value survived conversion."""
+    assert context.result.created_at == seconds
+```
+
+Run `uv run python -m behave features/user_message.feature`. Expect one passing scenario.
 
 ## Troubleshooting
 
 ### Common Issues
 
-1. **ImportError: No module named 'google.protobuf'**
-    - Install the protobuf dependency: `uv add google-protobuf`
-
-2. **NotImplementedError: Class is not mapped to a proto class**
-    - Set the `_proto_class` attribute in your DTO
-
-3. **TypeError: ClassVar parameter cannot include type variables**
-    - Use concrete types instead of type variables in `ClassVar`
-
-4. **Validation errors during conversion**
-    - Ensure your protobuf message fields match your DTO fields
-    - Check field types and required/optional status
+- If Python cannot import `user_pb2`, run the compiler again from the directory containing `user.proto`.
+- If a date fails on output, compare the field’s JSON representation with the schema. An ISO date string
+  cannot populate the `int64` timestamp used here.
 
 ### Debug Tips
 
-```python
-# Enable debug logging
-import logging
-
-logging.basicConfig(level=logging.DEBUG)
-logger = logging.getLogger(__name__)
-
-# Check protobuf availability
-from archipy.models.dtos.base_protobuf_dto import PROTOBUF_AVAILABLE
-
-logger.info(f"Protobuf available: {PROTOBUF_AVAILABLE}")
-
-# Validate DTO structure
-user_dto = UserProtobufDTO(id="123", username="test")  # type: ignore[name-defined]
-logger.info(user_dto.model_dump())
-```
+Inspect the field names with `UserProtobufDTO.model_fields.keys()` and `User.DESCRIPTOR.fields_by_name.keys()`.
+Avoid logging message contents that may contain personal data.
 
 ## See Also
 
-- [API Reference - DTOs](../../api_reference/models/dtos.md) - Full DTOs API documentation
-- [Tutorials Overview](../index.md) - Overview of all tutorials
+- [Base Protobuf DTO](../../api_reference/models/dtos.md#base-protobuf-dto)
+- [Error handling](../error_handling.md)
+- [BDD testing](../testing_strategy.md)

@@ -5,8 +5,21 @@ description: Connect integrations, build application features, and operate Archi
 
 # Tutorials
 
-Find a guide for the service you want to connect or the feature you want to build. If you are setting up your first
-ArchiPy project, start with the [Quickstart](../getting-started/quickstart.md).
+New to ArchiPy? The [Quickstart](../getting-started/quickstart.md) builds a Redis-backed CLI.
+For a first exercise without a server, start with configuration. Each guide below runs independently
+in a Python 3.14+ project.
+
+## Start here
+
+| Tutorial | What you can check | Requires |
+|---|---|---|
+| [Load application settings](config_management.md) | Change the page limit and see the SQL count threshold follow it | Core package |
+| [Cache a function](cache.md) | Make three calls and see only two computations | `archipy[cache]` |
+| [Save a user in SQLite](adapters/sqlite.md) | Read a committed change and roll back a duplicate insert | `archipy[aiosqlite]` |
+| [Expire a Redis key](adapters/redis.md#basic-usage) | Read a TTL and confirm deletion with either client | `archipy[redis]` and Redis |
+
+For other integrations, check the [adapter installation table](../api_reference/adapters/index.md#submodules).
+For a specific class or method, use the [API reference](../api_reference/index.md#common-lookups).
 
 ## Integrations { #adapters }
 
@@ -44,8 +57,8 @@ ArchiPy project, start with the [Quickstart](../getting-started/quickstart.md).
 ### Helpers
 
 - [Decorators](helpers/decorators.md) for retry, timeout, cache, and transaction behavior
-- [Interceptors](helpers/interceptors.md) for cross-cutting behavior in gRPC and FastAPI
-- [Metaclasses](helpers/metaclasses.md) for singleton and registry patterns
+- [Interceptors](helpers/interceptors.md) for gRPC exception handling and rate limits
+- [Metaclasses](helpers/metaclasses.md) for singleton construction
 - [Utilities](helpers/utils.md) for dates, JWTs, passwords, and files
 
 ### Models

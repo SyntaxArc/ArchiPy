@@ -46,7 +46,7 @@ class Database(metaclass=Singleton):
 
         if connection_string:
             self.connection_string = connection_string
-            logger.info(f"Database initialized with: {connection_string}")
+            logger.info("Database initialized")
 
     def query(self, sql: str) -> list[dict[str, str]]:
         """Execute a SQL query.
@@ -75,7 +75,7 @@ else:
 db2 = Database()  # No new instance created
 
 logger.info(f"Same instance: {db1 is db2}")  # True
-logger.info(f"Connection string: {db2.connection_string}")  # "postgresql://localhost:5432/mydb"
+assert db2.connection_string == "postgresql://localhost:5432/mydb"
 ```
 
 ### Configuration Manager Example

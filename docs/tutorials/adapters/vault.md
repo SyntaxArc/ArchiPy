@@ -38,7 +38,7 @@ VAULT__ENABLED=true
 VAULT__ADDR=https://vault.example.com:8200
 VAULT__NAMESPACE=  # Vault Enterprise namespace (optional)
 VAULT__AUTH_METHOD=token
-VAULT__TOKEN=s.xxxxx
+VAULT__TOKEN_FILE=/run/secrets/vault-token
 VAULT__MOUNT_POINT=secret
 VAULT__TLS__VERIFY_SSL=true
 # VAULT__TLS__CA_CERT_PATH=/etc/ssl/certs/vault-ca.pem
@@ -97,7 +97,7 @@ VAULT__AWS__REGION=us-east-1
 ```
 
 GitHub / cert / cloud JWT (azure, gcp) follow the same pattern — see `VaultConfig`
-fields (`GITHUB_TOKEN`, `CERT_NAME` + client cert paths, `AZURE_*`, `GCP_*`).
+fields (`GITHUB.TOKEN_FILE`, `CERT.NAME` with client certificates, `AZURE.JWT_FILE`, `GCP.JWT_FILE`).
 
 ### Direct Configuration
 
@@ -108,29 +108,36 @@ config = VaultConfig(
     ENABLED=True,
     ADDR="https://vault.example.com:8200",
     AUTH_METHOD="token",
-    TOKEN="s.xxxxx",  # noqa: S106
+    TOKEN_FILE="/run/secrets/vault-token",
     MOUNT_POINT="secret",
-    TLS={"VERIFY_SSL": True},
-    # CA_CERT_PATH="/etc/ssl/certs/vault-ca.pem",
-    # CLIENT_CERT_PATH="/etc/ssl/certs/client.pem",
-    # CLIENT_KEY_PATH="/etc/ssl/private/client.key",
+    TLS={
+        "VERIFY_SSL": True,
+        # "CA_CERT_PATH": "/etc/ssl/certs/vault-ca.pem",
+        # "CLIENT_CERT_PATH": "/etc/ssl/certs/client.pem",
+        # "CLIENT_KEY_PATH": "/etc/ssl/private/client.key",
+    },
 )
 ```
 
 ## Basic Usage
 
-KV operations map to hvac
+Use a development KV v2 mount with read and write access. Supply the connection settings in `.env`.
+The example creates a unique test path under `myapp/`. KV operations map to hvac
 [KV v2](https://python-hvac.org/en/stable/usage/secrets_engines/kv_v2.html)
 (`create_or_update_secret`, `read_secret_version`, `list_secrets`,
 `delete_metadata_and_all_versions`).
 
 ```python
 import logging
+from uuid import uuid4
 
 from archipy.adapters.vault.adapters import VaultAdapter
+from archipy.configs.base_config import BaseConfig
 from archipy.models.errors import ConfigurationError, NotFoundError, PermissionDeniedError
 
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+BaseConfig.set_global(BaseConfig())
 
 try:
     vault = VaultAdapter()
@@ -141,13 +148,16 @@ else:
     logger.info("Vault adapter created successfully")
 
 try:
-    vault.write_secret("myapp/db", {"password": "s3cret"})
-    secret = vault.read_secret("myapp/db")
-    logger.info("Loaded secret keys: %s", list(secret.keys()))
+    path = f"myapp/tutorial-{uuid4().hex}"
+    vault.write_secret(path, {"service": "catalog"})
+    secret = vault.read_secret(path)
+    logger.info("Round trip succeeded: %s", secret.get("service") == "catalog")
 except (NotFoundError, PermissionDeniedError) as e:
     logger.error("Vault secret operation failed: %s", e)
     raise
 ```
+
+Check for `Round trip succeeded: True`. The test path remains in Vault until you remove it.
 
 ## Advanced Features
 
@@ -173,13 +183,13 @@ logger = logging.getLogger(__name__)
 vault = VaultAdapter()
 
 lease = vault.get_dynamic_credentials("database", "readonly")
-logger.info("Got dynamic user %s (lease=%s)", lease.data.get("username"), lease.lease_id)
+logger.info("Lease duration in seconds: %s", lease.lease_duration)
 
 renewed = vault.renew_lease(lease.lease_id)
 logger.info("Renewed lease duration=%s", renewed.lease_duration)
 
 vault.revoke_lease(lease.lease_id)
-logger.info("Revoked lease %s", lease.lease_id)
+logger.info("Revoked lease")
 
 # SSH OTP-style engines that require a write body:
 # lease = vault.get_dynamic_credentials("ssh", "otp-role", parameters={"ip": "127.0.0.1"})
@@ -202,7 +212,7 @@ logger.info("Round-trip ok: %s", plaintext == "hello-vault")
 
 ### Startup Secret Injection
 
-When `VAULT__ENABLED=true`, `BaseConfig` also loads KV v2 secrets listed in
+When you export `VAULT__ENABLED=true` in the process environment, `BaseConfig` also loads KV v2 secrets listed in
 `VAULT__SECRET_PATHS` during settings initialization. Flat keys using `__`
 map onto nested config fields (e.g. `REDIS__PASSWORD` → `REDIS.PASSWORD`).
 
@@ -231,8 +241,8 @@ returned in the error).
 - `read_secret` returns a copy of the payload, so changing the result never alters the cached value.
 - `VAULT__TLS__VERIFY_SSL` accepts `1/true/yes/on` and `0/false/no/off` (case-insensitive). Any other value raises a
   `ConfigurationError` instead of silently turning verification off.
-- Credential fields of `VaultConfig` (`TOKEN`, `APPROLE_SECRET_ID`, `PASSWORD`, the JWT and AWS secrets) are
-  excluded from `repr()`. Error reasons are generic; the underlying detail is logged.
+- Credential fields of `VaultConfig` (`TOKEN`, `APPROLE.SECRET_ID`, `PASSWORD`, the JWT and AWS secrets) are
+  masked in `repr()`. Avoid logging secret payloads or lease IDs.
 - If two callers request dynamic credentials for the same role, each call creates its own lease. Revoke
   the leases you no longer need.
 

@@ -5,14 +5,17 @@ description: Practical examples for using the ArchiPy SQLite adapter.
 
 # SQLite Adapter Tutorial
 
-This example demonstrates how to use the SQLite adapter for database operations with proper exception handling and
-Python 3.14 type hints.
+Create a user, read it back, change its address and delete it in one Python process.
+The default in-memory database needs no server. Start with [Basic Usage](#basic-usage) after installation
+and leave the optional file settings unset for the first run.
 
 ## Installation
 
 ```bash
-uv add "archipy[sqlite]"
+uv add "archipy[aiosqlite]"
 ```
+
+The `aiosqlite` extra installs both the sync and async SQLite adapters with SQLAlchemy.
 
 ## Configuration
 
@@ -20,9 +23,7 @@ Configure the SQLite adapter via environment variables or a `SQLiteSQLAlchemyCon
 
 ### Environment Variables
 
-!!! note
-    `DATABASE` defaults to `:memory:`. An in-memory database is gone when the process exits, so set a file path for
-    data you want to keep.
+> **Note:** `DATABASE` defaults to `:memory:`. To keep data after the process exits, put a file path in `.env`.
 
 ```bash
 SQLITE_SQLALCHEMY__DATABASE=./app.db
@@ -50,11 +51,12 @@ keep existing behavior):
 SQLITE_SQLALCHEMY__FOREIGN_KEYS=true
 ```
 
-!!! warning
-    With the sync driver, a `:memory:` database exists once per thread: a second thread sees an empty database. Use a
-    file path (or the async driver) when several threads share the data.
+> **Warning:** With the sync driver, a second thread sees an empty in-memory database. Use a file path
+> when several threads share data.
 
 ### Direct Configuration
+
+Pass this object as `SQLiteSQLAlchemyAdapter(orm_config=config)` to configure a single adapter.
 
 ```python
 from archipy.configs.config_template import SQLiteSQLAlchemyConfig
@@ -67,296 +69,187 @@ config = SQLiteSQLAlchemyConfig(
 
 ## Basic Usage
 
+Save this as `sqlite_demo.py`. [`BaseEntity`](../../api_reference/models/entities.md) supplies
+`created_at`. Define your primary key and expose it as `pk_uuid` so `get_by_uuid()` can locate the row.
+
 ```python
+# sqlite_demo.py
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import Column, String, Uuid
-from sqlalchemy.orm import Synonym
+from sqlalchemy import String
+from sqlalchemy.orm import Mapped, Synonym, mapped_column
 
+from archipy.adapters.base.sqlalchemy.atomic import sqlite_sqlalchemy_atomic
 from archipy.adapters.sqlite.sqlalchemy.adapters import SQLiteSQLAlchemyAdapter
+from archipy.configs.base_config import BaseConfig
 from archipy.models.entities.sqlalchemy.base_entities import BaseEntity
-from archipy.models.errors import DatabaseConnectionError, DatabaseQueryError
 
-# Configure logging
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
 
 
-# Define a model
 class User(BaseEntity):
+    """A user with a unique email address."""
+
     __tablename__ = "users"
 
-    # BaseEntity requires a pk_uuid synonym that points at the primary key column
-    uuid = Column(Uuid, primary_key=True, default=uuid4)
+    uuid: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     pk_uuid = Synonym("uuid")
-    username = Column(String(100), unique=True)
-    email = Column(String(255), unique=True)
+    username: Mapped[str] = mapped_column(String(100), unique=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)
 
 
-# Create adapter
-try:
-    adapter = SQLiteSQLAlchemyAdapter()
-except DatabaseConnectionError as e:
-    logger.error(f"Failed to create adapter: {e}")
-    raise
-else:
-    logger.info("SQLite adapter created successfully")
+BaseConfig.set_global(BaseConfig())
+adapter = SQLiteSQLAlchemyAdapter()
+BaseEntity.metadata.create_all(adapter.session_manager.engine)
 
-# Create tables
-try:
-    BaseEntity.metadata.create_all(adapter.session_manager.engine)
-except DatabaseQueryError as e:
-    logger.error(f"Failed to create tables: {e}")
-    raise
-else:
-    logger.info("Database tables created")
 
-# Basic operations
-try:
+@sqlite_sqlalchemy_atomic
+def create_user() -> UUID:
+    """Insert a user and return the generated identifier."""
+    user = User(username="jo", email="jo@example.com")
+    adapter.create(user)
+    return user.uuid
+
+
+@sqlite_sqlalchemy_atomic
+def change_email(user_id: UUID) -> None:
+    """Update a row loaded in this transaction."""
+    user = adapter.get_by_uuid(User, user_id)
+    assert isinstance(user, User)
+    logger.info("Created %s", user.email)
+    user.email = "jo.new@example.com"
+
+
+@sqlite_sqlalchemy_atomic
+def delete_user(user_id: UUID) -> None:
+    """Read the committed change and remove the row."""
+    user = adapter.get_by_uuid(User, user_id)
+    assert isinstance(user, User)
+    logger.info("Updated %s", user.email)
+    adapter.delete(user)
+
+
+if __name__ == "__main__":
+    user_id = create_user()
+    change_email(user_id)
+    delete_user(user_id)
     with adapter.get_session() as session:
-        # Create
-        user = User(username="john_doe", email="john@example.com")
-        session.add(user)
-        session.commit()
-        session.refresh(user)
+        logger.info("After deletion %s", session.get(User, user_id))
+```
 
-        # Read
-        from sqlalchemy import select
-        stmt = select(User).where(User.username == "john_doe")
-        found_user = session.execute(stmt).scalar_one_or_none()
-        if found_user:
-            logger.info(f"User email: {found_user.email}")  # john@example.com
+```bash
+uv run python sqlite_demo.py
+```
 
-            # Update
-            found_user.email = "john.doe@example.com"
-            session.commit()
+Each operation reads the previous transaction’s result. You should see the following lines.
 
-            # Delete
-            session.delete(found_user)
-            session.commit()
-except DatabaseQueryError as e:
-    logger.error(f"Database operation failed: {e}")
-    raise
-except DatabaseConnectionError as e:
-    logger.error(f"Database connection failed: {e}")
-    raise
-else:
-    logger.info("All database operations completed successfully")
+```text
+Created jo@example.com
+Updated jo.new@example.com
+After deletion None
 ```
 
 ## Using Transactions
 
+`@sqlite_sqlalchemy_atomic` commits on success and rolls back if the function raises. Return a UUID or a DTO
+when the caller needs data after the transaction ends. The session can expire ORM attributes on commit.
+
+To see rollback, add the following code to the end of `sqlite_demo.py` and run the file again.
+The two inserts share one transaction. The second violates the unique username constraint.
+
 ```python
-import logging
-
-from archipy.adapters.base.sqlalchemy.atomic import sqlite_sqlalchemy_atomic
-from archipy.models.errors import DatabaseQueryError
-
-# Configure logging
-logger = logging.getLogger(__name__)
+from archipy.models.errors import DatabaseConstraintError
 
 
 @sqlite_sqlalchemy_atomic
-def create_user_with_profile(username: str, email: str, profile_data: dict[str, str]) -> User:
-    """Create a user and profile in a single transaction.
+def create_duplicate_users() -> None:
+    """Try to insert the same username twice."""
+    adapter.create(User(username="lee", email="first@example.com"))
+    adapter.create(User(username="lee", email="second@example.com"))
 
-    Args:
-        username: User's username
-        email: User's email address
-        profile_data: Profile information dictionary
 
-    Returns:
-        Created user object
-
-    Raises:
-        DatabaseQueryError: If database operation fails
-    """
-    user = User(username=username, email=email)
-    adapter.create(user)
-
-    profile = Profile(user_id=user.uuid, **profile_data)  # type: ignore[name-defined]
-    adapter.create(profile)
-
-    logger.info(f"User and profile created: {username}")
-    return user
+try:
+    create_duplicate_users()
+except DatabaseConstraintError:
+    logger.info("Duplicate username rolled back")
 ```
 
 ## Async Operations
 
+Save this second file as `async_sqlite_demo.py` alongside `sqlite_demo.py`. Importing the first file
+registers the settings and defines `User`. The async engine has a separate in-memory database, so create
+its tables before inserting a row.
+
 ```python
+# async_sqlite_demo.py
 import asyncio
 import logging
 
-from archipy.adapters.sqlite.sqlalchemy.adapters import AsyncSQLiteSQLAlchemyAdapter
 from archipy.adapters.base.sqlalchemy.atomic import sqlite_sqlalchemy_atomic
-from archipy.models.errors import DatabaseQueryError, DatabaseConnectionError
+from archipy.adapters.sqlite.sqlalchemy.adapters import AsyncSQLiteSQLAlchemyAdapter
 
-# Configure logging
+from sqlite_demo import User
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
 
 
 async def main() -> None:
-    """Main async function demonstrating SQLite async operations."""
-    try:
-        adapter = AsyncSQLiteSQLAlchemyAdapter()
-    except DatabaseConnectionError as e:
-        logger.error(f"Failed to create async adapter: {e}")
-        raise
-    else:
-        logger.info("Async SQLite adapter created")
+    """Create a user in an async transaction."""
+    adapter = AsyncSQLiteSQLAlchemyAdapter()
+    engine = adapter.session_manager.engine
 
     @sqlite_sqlalchemy_atomic
-    async def create_user_async(username: str, email: str) -> User:
-        """Create a user asynchronously.
-
-        Args:
-            username: User's username
-            email: User's email address
-
-        Returns:
-            Created user object
-
-        Raises:
-            DatabaseQueryError: If database operation fails
-        """
-        try:
-            user = User(username=username, email=email)
-            result = await adapter.create(user)
-        except DatabaseQueryError as e:
-            logger.error(f"Failed to create user: {e}")
-            raise
-        else:
-            logger.info(f"User created: {username}")
-            return result
+    async def add_user() -> str:
+        """Return the username while the session is open."""
+        user = User(username="jane", email="jane@example.com")
+        await adapter.create(user)
+        return user.username
 
     try:
-        user = await create_user_async("jane_doe", "jane@example.com")
-    except (DatabaseQueryError, DatabaseConnectionError) as e:
-        logger.error(f"Async operation failed: {e}")
-        raise
-    else:
-        logger.info(f"Created user: {user.username}")  # jane_doe
+        async with engine.begin() as connection:
+            await connection.run_sync(User.metadata.create_all)
+        logger.info("Created %s", await add_user())
+    finally:
+        await engine.dispose()
 
 
-# Run async operations
 asyncio.run(main())
 ```
 
+Run `uv run python async_sqlite_demo.py` with the default in-memory settings. Expect `Created jane`.
+
 ## Error Handling
 
-```python
-import logging
-from uuid import UUID
-
-from archipy.models.errors import (
-    DatabaseConstraintError,
-    DatabaseConnectionError,
-    DatabaseQueryError,
-    NotFoundError,
-)
-
-# Configure logging
-logger = logging.getLogger(__name__)
-
-
-def get_user_by_id(user_id: UUID) -> User | None:
-    """Get a user by their UUID.
-
-    Args:
-        user_id: User's unique identifier
-
-    Returns:
-        User object if found, None otherwise
-
-    Raises:
-        NotFoundError: If user doesn't exist
-        DatabaseQueryError: If database query fails
-        DatabaseConnectionError: If database connection fails
-    """
-    try:
-        user = adapter.get_by_uuid(User, user_id)
-    except (DatabaseQueryError, DatabaseConnectionError) as e:
-        logger.error(f"Failed to get user: {e}")
-        raise
-    else:
-        if not user:
-            raise NotFoundError(
-                resource_type="user",
-                additional_data={"user_id": str(user_id)}
-            )
-        logger.info(f"User retrieved: {user.username}")
-        return user
-
-
-def create_user_safe(username: str, email: str) -> User:
-    """Create a user with comprehensive error handling.
-
-    Args:
-        username: User's username
-        email: User's email address
-
-    Returns:
-        Created user object
-
-    Raises:
-        DatabaseConstraintError: If user already exists
-        DatabaseQueryError: If database operation fails
-    """
-    try:
-        user = User(username=username, email=email)
-        result = adapter.create(user)
-    except DatabaseConstraintError as e:
-        logger.warning(f"User already exists: {username}")
-        raise
-    except DatabaseQueryError as e:
-        logger.error(f"Failed to create user: {e}")
-        raise
-    else:
-        logger.info(f"User created successfully: {username}")
-        return result
-```
+A missing row returns `None`. Check for it inside the transaction. To translate a database failure,
+catch the specific [database error](../../api_reference/models/errors.md#database-errors) outside the
+decorated function so the transaction can roll back. Chain any replacement exception with `raise ... from error`.
 
 ## Using with Context Manager
 
+For a batch insert, a session transaction also commits or rolls back as a unit.
+This snippet uses `User` and `adapter` from the sync example.
+
 ```python
-import logging
+from sqlalchemy import func, select
 
-from archipy.adapters.sqlite.sqlalchemy.adapters import SQLiteSQLAlchemyAdapter
-from archipy.models.errors import DatabaseQueryError
-
-# Configure logging
-logger = logging.getLogger(__name__)
-
-adapter = SQLiteSQLAlchemyAdapter()
-
-try:
-    # Use context manager for automatic session management
-    with adapter.get_session() as session:
-        # Create multiple users
-        users = [
-            User(username="user1", email="user1@example.com"),
-            User(username="user2", email="user2@example.com"),
-            User(username="user3", email="user3@example.com"),
-        ]
-
-        for user in users:
-            session.add(user)
-
-        session.commit()
-
-        # Query users
-        from sqlalchemy import select, func
-        count = session.execute(select(func.count()).select_from(User)).scalar_one()
-        logger.info(f"Created {count} users")
-
-except DatabaseQueryError as e:
-    logger.error(f"Batch operation failed: {e}")
-    raise
-else:
-    logger.info("Batch operation completed successfully")
+with adapter.get_session() as session, session.begin():
+    session.add_all([
+        User(username="kim", email="kim@example.com"),
+        User(username="ali", email="ali@example.com"),
+    ])
+    session.flush()
+    count = session.scalar(select(func.count()).select_from(User))
+    logger.info("Rows in this transaction %s", count)
 ```
 
 ## Integration with FastAPI
+
+Install `archipy[fastapi]`. Set `SQLITE_SQLALCHEMY__DATABASE=./app.db` in `.env` before importing
+the example so FastAPI worker threads use the same file. Save the following as `api.py` beside
+`sqlite_demo.py` and run `uv run uvicorn api:app`.
 
 ```python
 import logging
@@ -366,14 +259,14 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, EmailStr
 
 from archipy.adapters.base.sqlalchemy.atomic import sqlite_sqlalchemy_atomic
-from archipy.adapters.sqlite.sqlalchemy.adapters import SQLiteSQLAlchemyAdapter
 from archipy.models.errors import DatabaseConstraintError, DatabaseQueryError
+
+from sqlite_demo import User, adapter
 
 # Configure logging
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
-adapter = SQLiteSQLAlchemyAdapter()
 
 
 class UserCreate(BaseModel):
@@ -390,7 +283,8 @@ class UserResponse(BaseModel):
 @sqlite_sqlalchemy_atomic
 def create_user_record(username: str, email: str) -> dict[str, str | UUID]:
     """Create a user inside one transaction and return plain values (entities expire after the commit)."""
-    created_user = adapter.create(User(username=username, email=email))
+    created_user = User(username=username, email=email)
+    adapter.create(created_user)
     return {"uuid": created_user.uuid, "username": created_user.username, "email": created_user.email}
 
 

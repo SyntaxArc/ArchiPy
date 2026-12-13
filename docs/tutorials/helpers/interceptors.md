@@ -27,7 +27,8 @@ from archipy.helpers.utils.app_utils import AppUtils
 
 logger = logging.getLogger(__name__)
 
-config = BaseConfig.global_config()
+config = BaseConfig()
+BaseConfig.set_global(config)
 app = AppUtils.create_fastapi_app(config)
 grpc_server = AppUtils.create_grpc_app(config)
 logger.info("Apps created with OTel auto-instrumentation")
