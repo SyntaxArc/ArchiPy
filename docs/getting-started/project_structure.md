@@ -161,65 +161,10 @@ after the scenario completes.
 
 `manage.py` lives at the **project root** and exposes CLI commands via `click`:
 
-```python
-# manage.py
-import click
-import uvicorn
-
-import configs.app_config  # noqa: F401 — triggers BaseConfig.set_global
-from archipy.configs.base_config import BaseConfig
-from archipy.helpers.utils.app_utils import AppUtils
-from configs.containers import UserContainer
-from services.user.v1.user_service import create_router as create_user_v1_router
-
-
-def create_app():
-    """Create and configure the FastAPI application."""
-    user_container = UserContainer()
-    app = AppUtils.create_fastapi_app()
-    app.include_router(create_user_v1_router(user_container))
-    return app
-
-
-@click.group()
-def cli():
-    """Management commands for my_app."""
-
-
-@cli.command()
-@click.option("--host", default=None, show_default=True, help="Bind host (defaults to FAST_API.SERVE_HOST).")
-@click.option("--port", default=None, type=int, show_default=True, help="Bind port (defaults to FAST_API.SERVE_PORT).")
-@click.option("--reload/--no-reload", default=None, help="Enable auto-reload (defaults to FAST_API.RELOAD).")
-def run(host: str | None, port: int | None, reload: bool | None) -> None:
-    """Start the FastAPI development server."""
-    config = BaseConfig.global_config()
-    serve_host = host or config.FAST_API.SERVE_HOST
-    serve_port = port or config.FAST_API.SERVE_PORT
-    serve_reload = config.FAST_API.RELOAD if reload is None else reload
-    uvicorn.run(
-        "manage:create_app",
-        factory=True,
-        **AppUtils.uvicorn_config(config, host=serve_host, port=serve_port, reload=serve_reload),
-    )
-
-
-if __name__ == "__main__":
-    cli()
-```
-
-Run the server with:
-
-```bash
-python manage.py run
-python manage.py run --port 9000 --reload
-```
-
-> **Note:** `AppUtils.uvicorn_config` builds the Uvicorn keyword arguments from the `UVICORN` config section
-> (`PROXY_HEADERS`, `FORWARDED_ALLOW_IPS`, timeouts, workers, WebSocket and TLS settings). With `PROXY_HEADERS` enabled,
-> Uvicorn rewrites `request.client.host` from trusted `X-Forwarded-For` headers before your application runs. For HTTP rate limiting, use [fastapi-redis-sdk](https://github.com/redis/fastapi-redis-sdk)
-> — see [Interceptors — FastAPI Rate Limiting](../tutorials/helpers/interceptors.md#fastapi-rate-limiting).
-
----
+Use the [complete entry point](complete_user_example.md#entry-point-managepy) to register settings,
+construct the container and mount the router. Run it from the project root with `PYTHONPATH=my_app`.
+The CLI accepts `--host`, `--port` and `--reload/--no-reload`. Defaults come from
+`FASTAPI.SERVE_HOST`, `FASTAPI.SERVE_PORT` and `UVICORN.RELOAD`.
 
 ## See Also
 

@@ -140,13 +140,8 @@ If issues arise, verify:
 3. Build tools are available (UV handles this automatically)
 4. Database-specific dependencies are installed if using database adapters
 
-> **Warning:** ArchiPy uses `X | Y` union syntax, lowercase generics (`list[str]`), and other modern features that
-> require Python 3.14 or later. Using an older Python will result in `SyntaxError` at import time.
-
-> **Tip:** For the best development experience, use an IDE that supports Python type hints, such as PyCharm or VS Code
-> with the Python extension. The project uses modern Python type hints and benefits from IDE support for type checking
-> and
-> autocompletion.
+The package declares `requires-python = ">=3.14,<4"`. If dependency resolution fails on an older
+interpreter, run `uv python pin 3.14` and check the project's own `requires-python` range.
 
 ## See Also
 

@@ -12,6 +12,7 @@
 """Build the documentation and verify generated diagrams, redirects, and the error page."""
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -26,6 +27,9 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+
+logger = logging.getLogger(__name__)
 
 
 class PageLinks(HTMLParser):
@@ -159,7 +163,11 @@ def check_output(config_path: Path) -> None:
     check_reference(docs, site, directory_urls)
     check_tutorial_extras(docs)
 
-    for source, expected in (("index.md", 1), ("getting-started/concepts.md", 2)):
+    for source, expected in (
+        ("index.md", 1),
+        ("getting-started/concepts.md", 2),
+        ("getting-started/complete_user_example.md", 1),
+    ):
         url = urljoin(site_url, markdown_url(source, directory_urls))
         count = PageLinks(site_file(site, site_url, url)).mermaid_count
         if count != expected:
@@ -188,7 +196,10 @@ def check_output(config_path: Path) -> None:
             raise SystemExit(f"Invalid generated redirect: {old} -> {new}")
 
     check_404(site, site_url)
-    print(f"Verified API headings, tutorial extras, Mermaid diagrams, redirects, and 404 links and assets under {site_url}")
+    logger.info(
+        "Verified API headings, tutorial extras, Mermaid diagrams, redirects, and 404 links and assets under %s",
+        site_url,
+    )
 
 
 @contextmanager
@@ -233,7 +244,11 @@ def main() -> None:
             text=True,
             check=False,
         )
-        print(result.stdout, end="")
+        for line in result.stdout.splitlines():
+            if line.startswith("griffe:") or result.returncode:
+                logger.error("%s", line)
+            else:
+                logger.info("%s", line)
         if result.returncode:
             raise SystemExit(result.returncode)
         if any(line.startswith("griffe:") for line in result.stdout.splitlines()):
@@ -242,4 +257,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    try:
+        main()
+    except SystemExit as exc:
+        if isinstance(exc.code, str):
+            logger.error("%s", exc.code)
+            raise SystemExit(1) from None
+        raise

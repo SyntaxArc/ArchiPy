@@ -12,6 +12,17 @@ need migration. Review configuration files and environment variables as well.
 uv run python -W default::DeprecationWarning -m your_app
 ```
 
+## Upgrade by major version
+
+For a 4.x service, migrate telemetry first. Then run the same request on 5.x and 6.x and
+compare traces, retry counts and cache connectivity.
+
+| Change | Before | After | Verify |
+|---|---|---|---|
+| [4.x to 5.x](changelog/5/5.0.0.md#migration-guide) | `@capture_span` with legacy APM | `@trace_span` with `archipy[otel]` and `OTEL__IS_ENABLED=true` | Confirm a child span appears in your [collector](../tutorials/observability.md). |
+| 5.x to 6.x | `@retry_decorator` | `@retry` | Run the example below and check recovery. |
+| 5.x to 6.x | `REDIS__SSL=true` | `REDIS__TLS__IS_ENABLED=true` | Confirm the nested setting and connect to a TLS-enabled Redis instance. |
+
 ## Decorators
 
 Import the replacement names from `archipy.helpers.decorators`. The decorators support synchronous and asynchronous

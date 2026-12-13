@@ -247,7 +247,7 @@ docs-check: ## Run a clean, strict documentation build
 
 .PHONY: docs-smoke
 docs-smoke: ## Run the published quickstart and upgrade examples using Redis
-	$(UV) run --group docs --extra redis python scripts/smoke_docs.py
+	$(UV) run --group docs --extra behave --extra redis --extra postgres --extra sqlalchemy --extra fastapi --extra dependency-injection python scripts/smoke_docs.py
 
 .PHONY: docs-build-full
 docs-build-full: docs-check ## Build the production site

@@ -11,6 +11,22 @@ entity all the way to the FastAPI endpoint and `manage.py`. Each section corresp
 
 ---
 
+## Local setup
+
+Start [Redis](quickstart.md#prerequisites) and a disposable PostgreSQL instance. The password below is for this local demo only.
+
+```bash
+uv init --python 3.14 my_service
+cd my_service
+uv add "archipy[fastapi,dependency-injection,postgres,sqlalchemy,redis]" click uvicorn email-validator
+docker run --rm -d --name user-demo-db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=docs postgres:18-alpine
+export POSTGRES_SQLALCHEMY__POSTGRES_DSN=postgresql+psycopg://postgres:docs@127.0.0.1:5432/postgres
+export PYTHONPATH=my_app
+```
+
+Save each Python block under `my_app/` using the path in its first comment, except for `manage.py`,
+which belongs at the project root. Keep the exports in the shell that runs the server.
+
 ## Project Layout
 
 ```text
@@ -52,6 +68,35 @@ project-root/
 
 ---
 
+## Request lifecycle
+
+The container supplies the registration logic, repository and adapters. The atomic decorator
+wraps the logic call. A failed registration rolls back before the service returns an error.
+
+```mermaid
+sequenceDiagram
+    participant API as FastAPI
+    participant DI as UserContainer
+    participant L as Registration logic
+    participant R as Repository
+    participant DB as PostgreSQL
+    API->>DI: Resolve registration logic
+    DI-->>API: Wired logic
+    API->>L: Register user
+    L->>DB: Begin transaction
+    L->>R: Search by username
+    R->>DB: SELECT
+    alt Username available
+        L->>R: Create user
+        R->>DB: INSERT
+        L->>DB: Commit
+        L-->>API: User DTO (201)
+    else Username taken
+        L->>DB: Roll back
+        L-->>API: UserAlreadyExistsError (409)
+    end
+```
+
 ## Configuration
 
 ```python
@@ -73,9 +118,9 @@ class AppConfig(BaseConfig):
     def customize(self) -> None:
         """Apply app-specific configuration overrides."""
         super().customize()
-        self.FASTAPI.SERVE_HOST = "0.0.0.0"  # noqa: S104
+        self.FASTAPI.SERVE_HOST = "127.0.0.1"
         self.FASTAPI.SERVE_PORT = 8000
-        self.FASTAPI.RELOAD = self.ENVIRONMENT == EnvironmentType.LOCAL
+        self.UVICORN.RELOAD = self.ENVIRONMENT == EnvironmentType.LOCAL
 
 
 config = AppConfig()
@@ -241,6 +286,8 @@ single aggregate.
 import logging
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
+
 from archipy.adapters.postgres.sqlalchemy.adapters import PostgresSQLAlchemyAdapter
 
 from models.dtos.user.repository.user_dtos import CreateUserCommandDTO, SearchUsersQueryDTO, UserResponseDTO
@@ -294,7 +341,10 @@ class UserDBAdapter:
         Returns:
             List of matching response DTOs.
         """
-        users = self._adapter.filter_by(User, username=query.username, limit=query.limit)
+        statement = select(User).limit(query.limit)
+        if query.username is not None:
+            statement = statement.where(User.username == query.username)
+        users = self._adapter.execute(statement).scalars()
         return [UserResponseDTO(id=str(u.user_uuid), username=u.username, email=u.email) for u in users]
 ```
 
@@ -373,7 +423,7 @@ class UserRepository:
         self._cache = cache_adapter
 
     def create_user(self, command: CreateUserCommandDTO) -> UserResponseDTO:
-        """Create a new user and prime the cache.
+        """Create a user. Populate the cache on the first read after commit.
 
         Args:
             command: Create command with username and email.
@@ -381,9 +431,7 @@ class UserRepository:
         Returns:
             Response DTO for the new user.
         """
-        response = self._db.create_user(command)
-        self._cache.set_user(response.id, response)
-        return response
+        return self._db.create_user(command)
 
     def get_user_by_id(self, query: GetUserByIdQueryDTO) -> UserResponseDTO | None:
         """Return a user by ID, reading from cache first.
@@ -622,7 +670,7 @@ def create_router(container: UserContainer) -> APIRouter:
     @router.post("/", response_model=UserRegistrationOutputDTO, status_code=201)
     def register_user(
             input_dto: UserRegistrationInputDTO,
-            registration_logic: UserRegistrationLogic = Depends(container.registration_logic),
+            registration_logic: UserRegistrationLogic = Depends(lambda: container.registration_logic()),
     ) -> UserRegistrationOutputDTO:
         """Register a new user.
 
@@ -644,7 +692,7 @@ def create_router(container: UserContainer) -> APIRouter:
     @router.get("/{user_id}", response_model=UserGetOutputDTO)
     def get_user(
             user_id: str,
-            query_logic: UserQueryLogic = Depends(container.query_logic),
+            query_logic: UserQueryLogic = Depends(lambda: container.query_logic()),
     ) -> UserGetOutputDTO:
         """Retrieve a user by ID.
 
@@ -699,15 +747,28 @@ def cli():
 
 
 @cli.command()
-@click.option("--host", default=None, show_default=True, help="Bind host (defaults to FAST_API.SERVE_HOST).")
-@click.option("--port", default=None, type=int, show_default=True, help="Bind port (defaults to FAST_API.SERVE_PORT).")
-@click.option("--reload/--no-reload", default=None, help="Enable auto-reload (defaults to FAST_API.RELOAD).")
+def init_db() -> None:
+    """Create missing tables in the disposable demo database."""
+    from sqlalchemy import create_engine
+    from models.entities.user import User
+
+    engine = create_engine(str(BaseConfig.global_config().POSTGRES_SQLALCHEMY.POSTGRES_DSN))
+    try:
+        User.metadata.create_all(engine)
+    finally:
+        engine.dispose()
+
+
+@cli.command()
+@click.option("--host", default=None, show_default=True, help="Bind host (defaults to FASTAPI.SERVE_HOST).")
+@click.option("--port", default=None, type=int, show_default=True, help="Bind port (defaults to FASTAPI.SERVE_PORT).")
+@click.option("--reload/--no-reload", default=None, help="Enable auto-reload (defaults to UVICORN.RELOAD).")
 def run(host: str | None, port: int | None, reload: bool | None) -> None:
     """Start the FastAPI development server."""
     config = BaseConfig.global_config()
-    serve_host = host or config.FAST_API.SERVE_HOST
-    serve_port = port or config.FAST_API.SERVE_PORT
-    serve_reload = config.FAST_API.RELOAD if reload is None else reload
+    serve_host = host or config.FASTAPI.SERVE_HOST
+    serve_port = port or config.FASTAPI.SERVE_PORT
+    serve_reload = config.UVICORN.RELOAD if reload is None else reload
     uvicorn.run(
         "manage:create_app",
         factory=True,
@@ -719,12 +780,23 @@ if __name__ == "__main__":
     cli()
 ```
 
-Run the server with:
+Once PostgreSQL is ready, create the tables and start the server. Use migrations for existing databases.
 
 ```bash
-python manage.py run
-python manage.py run --port 9000 --reload
+uv run python manage.py init-db
+uv run python manage.py run
 ```
+
+In another terminal, register a user. Expect HTTP 201. Copy the returned `id` into the GET request.
+The first lookup fills Redis. Repeat the POST to check the HTTP 409 response.
+
+```bash
+curl -i http://127.0.0.1:8000/api/v1/users/ -H 'Content-Type: application/json' \
+  -d '{"username":"ada","email":"ada@example.org"}'
+curl -i http://127.0.0.1:8000/api/v1/users/USER_ID
+```
+
+Stop the server with Ctrl+C. Run `docker stop user-demo-db` to discard the demo database.
 
 > **Note:** `AppUtils.uvicorn_config` builds the Uvicorn keyword arguments from the `UVICORN` config section
 > (`PROXY_HEADERS`, `FORWARDED_ALLOW_IPS`, timeouts, workers, WebSocket and TLS settings). With `PROXY_HEADERS` enabled,
@@ -735,6 +807,7 @@ python manage.py run --port 9000 --reload
 
 ## See Also
 
+- [Operating a User Service](../tutorials/production.md) — deployment and troubleshooting
 - [Concepts](concepts.md) — four-layer architecture and import rules
 - [Project Structure](project_structure.md) — reference folder layout
 - [Dependency Injection](../tutorials/dependency_injection.md) — DI container patterns in depth

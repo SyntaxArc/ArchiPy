@@ -150,3 +150,125 @@ body[data-md-color-scheme="slate"] {
   border: 1px solid var(--docs-border);
   border-radius: 0.6rem;
 }
+
+/* Keep heading links separate from the disclosure controls. */
+.md-nav--secondary li:has(> .docs-branch) {
+  position: relative;
+}
+
+.md-nav--secondary a:has(+ .docs-branch) {
+  padding-inline-end: 1.65rem;
+  min-height: 1.5rem;
+  align-items: center;
+}
+
+.md-nav--secondary .docs-branch {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--md-typeset-a-color);
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+.md-nav--secondary .docs-branch::before {
+  content: "";
+  width: 0.3rem;
+  height: 0.3rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.md-nav--secondary .docs-branch[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.md-nav--secondary .docs-branch:hover,
+.md-nav--secondary .docs-branch:focus-visible {
+  background: var(--docs-surface);
+  outline: 1px solid currentColor;
+}
+
+.md-nav--secondary .docs-branch + nav[hidden] {
+  display: none;
+}
+
+@media (max-width: 59.984375em) {
+  .md-nav--secondary .docs-branch {
+    width: 2.2rem;
+    height: 2.2rem;
+  }
+
+  .md-nav--secondary a:has(+ .docs-branch) {
+    padding-inline-end: 2.5rem;
+    min-height: 2.2rem;
+  }
+}
+
+.md-nav--secondary .docs-collapse {
+  display: block;
+  visibility: hidden;
+  padding: 0.3rem 0.8rem;
+  color: var(--md-typeset-a-color);
+  cursor: pointer;
+  font: inherit;
+}
+
+.md-nav--secondary .docs-collapse:has(+ ul .docs-branch[aria-expanded="true"]) {
+  visibility: visible;
+}
+
+.md-nav--secondary .docs-collapse:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+.md-nav--secondary a:has(+ .docs-branch + nav .md-nav__link--active) {
+  color: var(--md-typeset-a-color);
+  font-weight: 600;
+}
+
+.docs-find {
+  min-height: 2.2rem;
+  padding: 0.4rem 0.8rem;
+  color: var(--md-typeset-a-color);
+  background: var(--docs-surface);
+  border: 1px solid var(--docs-border);
+  border-radius: 0.35rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.docs-find:is(:hover, :focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.md-typeset :is(h1, h2, h3, h4, .doc-heading, td, th) {
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .md-typeset__scrollwrap,
+.md-typeset pre > code {
+  overscroll-behavior-inline: contain;
+}
+
+@media (max-width: 44em) {
+  .md-typeset h1 {
+    font-size: 1.55rem;
+    line-height: 1.2;
+  }
+
+  .md-typeset table:not([class]) :is(td, th) {
+    padding: 0.55rem;
+    min-width: 6rem;
+  }
+
+  .md-typeset pre > code {
+    line-height: 1.6;
+  }
+}

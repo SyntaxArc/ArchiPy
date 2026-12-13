@@ -61,7 +61,7 @@ Follow these practices when building applications with ArchiPy.
 - [ ] **Set `SECRET_KEY` to a cryptographically random value** (at least 32 bytes):
 
 ```bash
-python -c "import secrets; print(secrets.token_hex(32))"
+SECRET_KEY="$(openssl rand -hex 32)" && export SECRET_KEY
 ```
 
 ### JWT Utilities
@@ -72,13 +72,17 @@ python -c "import secrets; print(secrets.token_hex(32))"
 - [ ] **Never log full JWT tokens** — log only the token ID (`jti`) if needed.
 
 ```python
+from uuid import UUID
+
+from archipy.configs.base_config import BaseConfig
 from archipy.helpers.utils.jwt_utils import JWTUtils
 
-# Always specify algorithm and expiry explicitly
-token = JWTUtils.encode(
-    payload={"sub": user_id, "jti": str(uuid4())},
-    expiry_minutes=15,
-)
+
+def issue_token(user_id: UUID) -> str:
+    """Use the signing settings registered at startup and a 15-minute lifetime."""
+    auth = BaseConfig.global_config().AUTH.model_copy(deep=True)
+    auth.JWT.ACCESS_TOKEN_EXPIRES_IN = 15 * 60
+    return JWTUtils.create_access_token(user_uuid=user_id, auth_config=auth)
 ```
 
 ### Database Adapters

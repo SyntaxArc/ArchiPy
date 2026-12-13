@@ -74,14 +74,13 @@ def update_user_permissions(user_id: str, permissions: list[str]) -> None:
     try:
         if not isinstance(permissions, list):
             raise InvalidArgumentError(
-                argument="permissions",
+                argument_name="permissions",
                 additional_data={"detail": "Permissions must be a list"},
             )
 
         if not has_admin_access():
             raise PermissionDeniedError(
-                operation="update_permissions",
-                additional_data={"detail": "Admin access required"},
+                additional_data={"operation": "update_permissions", "detail": "Admin access required"},
             )
 
         user_repository.update_permissions(user_id, permissions)  # type: ignore[name-defined]

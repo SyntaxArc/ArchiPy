@@ -476,83 +476,81 @@ your_app/
 
 ### Data Tables
 
-Use Behave data tables to drive a single step with multiple rows:
+Run this scenario against the [complete user service](../getting-started/complete_user_example.md#local-setup).
+Use a disposable database, run `init-db` first and keep Redis running. From the project root, run
+`uv add --dev behave` and `export PYTHONPATH=.:my_app`. The unique suffix lets you rerun the scenario.
 
 ```gherkin
 # features/user_management.feature
 Feature: User Management
 
   Scenario: Create multiple users
-    Given I have admin privileges
-    When I create the following users:
-      | username | email             | role    |
-      | john     | john@example.com  | user    |
-      | alice    | alice@example.com | admin   |
-      | bob      | bob@example.com   | support |
+    When I register the following users
+      | username | email             |
+      | john     | john@example.org  |
+      | alice    | alice@example.org |
+      | bob      | bob@example.org   |
     Then all users should be saved in the database
 ```
 
 ```python
 # features/steps/user_steps.py
 import logging
-from behave import given, when, then
-from archipy.models.errors import DatabaseQueryError, NotFoundError
+from uuid import uuid4
+
+from behave import then, when
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from archipy.adapters.base.sqlalchemy.atomic import postgres_sqlalchemy_atomic
+from archipy.adapters.postgres.sqlalchemy.adapters import PostgresSQLAlchemyAdapter
+from manage import create_app
+from models.entities.user import User
 
 logger = logging.getLogger(__name__)
 
 
-@given("I have admin privileges")
-def step_admin(context):
-    context.is_admin = True
-
-
-@when("I create the following users")
+@when("I register the following users")
 def step_create_many(context):
-    context.users = []
-    for row in context.table:
-        try:
-            user = UserService().create_user(
-                username=row["username"],
-                email=row["email"],
-                role=row["role"],
-            )
-        except Exception as e:
-            logger.error("Failed to create user %s: %s", row["username"], e)
-            raise DatabaseQueryError(
-                additional_data={"username": row["username"]}
-            ) from e
-        else:
-            context.users.append(user)
-            logger.info("Created user: %s", row["username"])
-    logger.info("Created %d users total", len(context.users))
+    """Submit each row through the registration endpoint."""
+    suffix = uuid4().hex
+    context.expected_users = {}
+    with TestClient(create_app()) as client:
+        for row in context.table:
+            username = f"{row['username']}-{suffix}"
+            local, domain = row["email"].split("@")
+            email = f"{local}+{suffix}@{domain}"
+            response = client.post("/api/v1/users/", json={"username": username, "email": email})
+            assert response.status_code == 201, response.text
+            context.expected_users[username] = email
 
 
 @then("all users should be saved in the database")
+@postgres_sqlalchemy_atomic
 def step_all_saved(context):
-    for user in context.users:
-        db_user = User.query.filter_by(username=user.username).first()
-        if db_user is None:
-            raise NotFoundError(resource_type="user", additional_data={"username": user.username})
-    logger.info("All %d users verified in database", len(context.users))
+    """Read committed rows directly so a cache hit cannot mask a failed write."""
+    statement = select(User.username, User.email).where(User.username.in_(list(context.expected_users)))
+    rows = PostgresSQLAlchemyAdapter().execute(statement).all()
+    assert dict(rows) == context.expected_users
+    logger.info("Verified %d registered users", len(rows))
 ```
 
 ### Running specific scenarios
 
 ```bash
-# All BDD scenarios
-make behave
-
 # Single feature file
 uv run behave features/user_management.feature
 
 # Single scenario by line number
-uv run behave features/user_management.feature:7
+uv run behave features/user_management.feature:4
 
 # By tag
 uv run behave --tags=@smoke
 ```
 
 ## Running All Tests
+
+From the ArchiPy repository root, use the Makefile targets below.
 
 ```bash
 # All BDD scenarios

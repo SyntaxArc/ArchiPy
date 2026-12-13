@@ -8,6 +8,12 @@ description: Public ArchiPy APIs by package, including adapters, configuration, 
 Look up a signature, return type or exception by Python module. The heading above each group gives the import
 path. For setup and runnable examples, start with the [tutorials](../tutorials/index.md).
 
+<button type="button" class="docs-find" hidden>Search documentation</button>
+
+Search for a class such as `RedisAdapter` or a method such as `execute_search_query`.
+For a task, start with [cache invalidation](../tutorials/cache.md),
+[transaction boundaries](adapters/base.md) or [troubleshooting](../tutorials/production.md#troubleshooting).
+
 ## Common lookups
 
 | Symbol | Related API |

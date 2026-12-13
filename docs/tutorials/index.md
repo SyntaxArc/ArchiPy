@@ -79,6 +79,8 @@ For a specific class or method, use the [API reference](../api_reference/index.m
 - [Scheduler](scheduler.md) for APScheduler jobs
 - [Health Checks and Shutdown](health_checks.md) for readiness checks and graceful shutdown
 
+[Operating a User Service](production.md) covers pool sizing, retries, graceful shutdown and troubleshooting.
+
 ### Observability
 
 - [Observability](observability.md) for OpenTelemetry traces, metrics, and logs
