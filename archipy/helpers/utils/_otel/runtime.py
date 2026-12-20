@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     import grpc.aio
     from opentelemetry.instrumentation.grpc._client import OpenTelemetryClientInterceptor
     from opentelemetry.metrics import Meter
-    from opentelemetry.sdk._logs.export import LogRecordExporter
+    from opentelemetry.sdk.logs.export import LogRecordExporter
     from opentelemetry.sdk.metrics.export import MetricExporter, MetricReader
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace.export import SpanExporter
@@ -436,9 +436,9 @@ class OtelRuntime:
                     metrics.set_meter_provider(meter_provider)
 
             if log_exporter is not None:
-                from opentelemetry._logs import set_logger_provider
-                from opentelemetry.sdk._logs import LoggerProvider
-                from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
+                from opentelemetry.logs import set_logger_provider
+                from opentelemetry.sdk.logs import LoggerProvider
+                from opentelemetry.sdk.logs.export import SimpleLogRecordProcessor
 
                 sdk_logger_provider = LoggerProvider(resource=resource)
                 sdk_logger_provider.add_log_record_processor(SimpleLogRecordProcessor(log_exporter))
@@ -643,7 +643,7 @@ class OtelRuntime:
 
     def _build_providers(self, config: BaseConfig) -> None:
         """Build providers transactionally and publish only on full success."""
-        from opentelemetry._logs import set_logger_provider
+        from opentelemetry.logs import set_logger_provider
 
         otel = apply_standard_env(config.OTEL)
         resource = self._create_resource(otel)

@@ -16,7 +16,7 @@ from archipy.helpers.utils._otel.sampling import create_sampler
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from opentelemetry.sdk._logs.export import LogRecordExporter
+    from opentelemetry.sdk.logs.export import LogRecordExporter
     from opentelemetry.sdk.metrics._internal.export import CardinalityLimits
     from opentelemetry.sdk.metrics.export import MetricExporter, MetricReader
     from opentelemetry.sdk.resources import Resource
@@ -172,8 +172,8 @@ def build_logger_provider(
     Returns:
         The logger provider.
     """
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor, SimpleLogRecordProcessor
+    from opentelemetry.sdk.logs import LoggerProvider
+    from opentelemetry.sdk.logs.export import BatchLogRecordProcessor, SimpleLogRecordProcessor
 
     from archipy.configs.config_template import OtelLogsExporter
 

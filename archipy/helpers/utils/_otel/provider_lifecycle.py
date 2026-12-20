@@ -65,8 +65,8 @@ def existing_concrete_meter_provider() -> OwnedMeterProvider | None:
 
 def existing_concrete_logger_provider() -> OwnedLoggerProvider | None:
     """Return the usable concrete global logger provider, if any."""
-    from opentelemetry._logs import get_logger_provider
-    from opentelemetry.sdk._logs import LoggerProvider
+    from opentelemetry.logs import get_logger_provider
+    from opentelemetry.sdk.logs import LoggerProvider
 
     current = get_logger_provider()
     if is_concrete_provider(current, LoggerProvider) and is_usable_provider(current):

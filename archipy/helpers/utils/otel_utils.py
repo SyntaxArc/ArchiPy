@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     import grpc.aio
     from opentelemetry.instrumentation.grpc._client import OpenTelemetryClientInterceptor
     from opentelemetry.metrics import Meter
-    from opentelemetry.sdk._logs.export import LogRecordExporter
+    from opentelemetry.sdk.logs.export import LogRecordExporter
     from opentelemetry.sdk.metrics.export import MetricReader
     from opentelemetry.sdk.trace.export import SpanExporter
     from opentelemetry.trace import Status, Tracer
