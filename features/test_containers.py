@@ -195,24 +195,16 @@ class ContainerManager:
         if name not in cls._containers:
             raise KeyError(f"Container '{name}' not found. Available: {list(cls._containers.keys())}")
 
-        # Return stored instance if available (Singleton pattern ensures same instance)
-        if name in cls._container_instances:
-            instance = cls._container_instances[name]
-            # Start container if not already running (lazy startup)
-            if name not in cls._started_containers:
+        if name not in cls._container_instances:
+            cls._container_instances[name] = cls._containers[name](**kwargs)
+        instance = cls._container_instances[name]
+        if name not in cls._started_containers:
+            # Shared telemetry clients adopt running endpoints without starting a local image.
+            shared_key = getattr(instance, "SHARED_KEY", None)
+            if shared_key is None or shared_key not in (shared_telemetry_stack() or {}):
                 pull_image_with_retry(instance.image)
-                instance.start()
-                cls._started_containers.add(name)
-            return instance
-
-        # Create new instance if not stored yet
-        container_class = cls._containers[name]
-        instance = container_class(**kwargs)
-        cls._container_instances[name] = instance
-        # Start container lazily
-        pull_image_with_retry(instance.image)
-        instance.start()
-        cls._started_containers.add(name)
+            instance.start()
+            cls._started_containers.add(name)
         return instance
 
     @classmethod
@@ -221,13 +213,9 @@ class ContainerManager:
         if cls._started:
             return
 
-        for name, container_class in cls._containers.items():
+        for name in cls._containers:
             logger.info(f"Starting {name} container...")
-            container = container_class()
-            cls._container_instances[name] = container
-            pull_image_with_retry(container.image)
-            container.start()
-            cls._started_containers.add(name)
+            cls.get_container(name)
 
         cls._started = True
         logger.info("All test containers started")
@@ -2121,6 +2109,8 @@ class ApmServerTestContainer(metaclass=Singleton, thread_safe=True):
     PORT = 8200
     TRACES_INDEX = "traces-apm*"
 
+    SHARED_KEY = "apm_endpoint"
+
     def __init__(self, image: str | None = None) -> None:
         """Initialize the APM Server test container.
 
@@ -2163,9 +2153,9 @@ class ApmServerTestContainer(metaclass=Singleton, thread_safe=True):
             return self._container
 
         shared = shared_telemetry_stack()
-        if shared is not None and "apm_endpoint" in shared:
+        if shared is not None and self.SHARED_KEY in shared:
             self.elasticsearch_url = shared["elasticsearch_url"]
-            self.grpc_endpoint = shared["apm_endpoint"]
+            self.grpc_endpoint = shared[self.SHARED_KEY]
             self.http_endpoint = self.grpc_endpoint
             self.port = int(self.grpc_endpoint.rsplit(":", 1)[1])
             self._is_running = True

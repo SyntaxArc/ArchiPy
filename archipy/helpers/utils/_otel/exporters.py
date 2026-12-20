@@ -11,8 +11,8 @@ if TYPE_CHECKING:
 
     import grpc
     from opentelemetry.exporter.otlp.proto.http import Compression
-    from opentelemetry.sdk._logs import ReadableLogRecord
-    from opentelemetry.sdk._logs.export import LogRecordExporter
+    from opentelemetry.sdk.logs import ReadableLogRecord
+    from opentelemetry.sdk.logs.export import LogRecordExporter
     from opentelemetry.sdk.metrics.export import MetricExporter
     from opentelemetry.sdk.trace.export import SpanExporter
 
@@ -23,8 +23,8 @@ def create_console_log_exporter() -> LogRecordExporter:
     """Return a console exporter that splits INFO/DEBUG to stdout and WARNING+ to stderr."""
     import sys
 
-    from opentelemetry._logs.severity import SeverityNumber
-    from opentelemetry.sdk._logs.export import ConsoleLogRecordExporter, LogRecordExporter, LogRecordExportResult
+    from opentelemetry.logs import SeverityNumber
+    from opentelemetry.sdk.logs.export import ConsoleLogRecordExporter, LogRecordExporter, LogRecordExportResult
 
     stdout_exporter = ConsoleLogRecordExporter(out=sys.stdout)
     stderr_exporter = ConsoleLogRecordExporter(out=sys.stderr)
@@ -232,7 +232,7 @@ def create_otlp_log_exporter(otel: OpentelemetryConfig) -> LogRecordExporter:
     headers = _signal_headers(otel, "LOGS")
     endpoint = resolve_otlp_endpoint(otel, "logs", getattr(otel, "LOGS_ENDPOINT", None))
     if otel.PROTOCOL == "http/protobuf":
-        from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+        from opentelemetry.exporter.otlp.proto.http.log_exporter import (
             OTLPLogExporter,
         )
 
@@ -243,7 +243,7 @@ def create_otlp_log_exporter(otel: OpentelemetryConfig) -> LogRecordExporter:
             timeout=otel.TIMEOUT,
             compression=_http_compression(otel),
         )
-    from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (
+    from opentelemetry.exporter.otlp.proto.grpc.log_exporter import (
         OTLPLogExporter,
     )
 

@@ -2352,7 +2352,13 @@ def step_run_time_skipping(context, days):
         # unless its dynamic config turns it on.
         environment = await WorkflowEnvironment.start_time_skipping_v2(
             dev_server_startup_timeout=timedelta(seconds=60),
-            dev_server_extra_args=["--dynamic-config-value", "frontend.WorkflowTimeSkippingEnabled=true"],
+            dev_server_extra_args=[
+                "--dynamic-config-value",
+                "system.workflowTimeSkippingEnabled=true",
+                # Older CLI binaries cached by the SDK embed a pre-1.33 server.
+                "--dynamic-config-value",
+                "frontend.WorkflowTimeSkippingEnabled=true",
+            ],
         )
         async with environment as env:
             async with Worker(env.client, task_queue="time-skipping-queue", workflows=[DailyReminderWorkflow]):

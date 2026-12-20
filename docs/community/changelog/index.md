@@ -9,7 +9,7 @@ All notable changes to ArchiPy are documented here, organized by major version s
 
 ## [6.x Series](6/index.md)
 
-14 releases — from 6.0.0 to 6.2.8
+15 releases — from 6.0.0 to 6.2.9
 
 ## [5.x Series](5/index.md)
 

@@ -630,7 +630,7 @@ Feature: OpenTelemetry decorators
   Scenario: The built logger provider is replay-safe and still exports log records
     When a console logger provider is built with an in-memory log exporter
     Then the logger provider should be a Temporal replay-safe provider
-    And a log record emitted outside a workflow should reach the exporter
+    And a log record emitted outside a workflow should preserve its severity and body
 
   Scenario: ArchiPy adopts a replay-safe tracer provider that another library registered first
     Given another library registered a replay-safe tracer provider before ArchiPy initialized OpenTelemetry

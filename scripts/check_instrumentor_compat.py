@@ -17,14 +17,39 @@ Exit codes:
 
 import subprocess
 import sys
+import tomllib
+from pathlib import Path
 
-PAIRS = (("sqlalchemy>=2.1.10", "opentelemetry-instrumentation-sqlalchemy[instruments]>=0.67b1"),)
+
+def instrumentor_pairs() -> tuple[tuple[str, str], ...]:
+    """Use the package requirements shipped in the workspace manifest."""
+    root = Path(__file__).resolve().parents[1]
+    with (root / "pyproject.toml").open("rb") as source:
+        extras = tomllib.load(source)["project"]["optional-dependencies"]
+
+    pairs = []
+    # Only use instrumentors offering the "instruments" extra. "instruments-any"
+    # would install mutually exclusive drivers together (e.g. Cassandra and Scylla).
+    for extra, library in (
+        ("sqlalchemy", "sqlalchemy"),
+        ("grpc", "grpcio"),
+        ("redis", "redis"),
+        ("kafka", "confluent-kafka"),
+    ):
+        requirements = extras[extra]
+        if extra in {"redis", "kafka"}:
+            with (root / "packages" / extra / "pyproject.toml").open("rb") as source:
+                requirements = tomllib.load(source)["project"]["dependencies"]
+        requirement = next(req for req in requirements if req.startswith((f"{library}>=", f"{library}[")))
+        instrumentor = next(req for req in extras[f"otel-{extra}"] if req.startswith("opentelemetry-instrumentation-"))
+        pairs.append((requirement, instrumentor.replace(">=", "[instruments]>=", 1)))
+    return tuple(pairs)
 
 
 def main() -> int:
     """Run uv's resolver for each library and instrumentor pair."""
     status = 0
-    for library, instrumentor in PAIRS:
+    for library, instrumentor in instrumentor_pairs():
         result = subprocess.run(
             ["uv", "pip", "compile", "--python", sys.executable, "--no-header", "--quiet", "-"],
             input=f"{library}\n{instrumentor}\n",
@@ -35,7 +60,7 @@ def main() -> int:
         )
         if result.returncode == 0:
             print(f"SUPPORTED: {instrumentor} resolves with {library}.")
-        elif "No solution found" in result.stdout:
+        elif "No solution found" in result.stdout and "network was disabled" not in result.stdout:
             print(f"CONFLICT: {instrumentor} with {library}")
             status = 1
         else:

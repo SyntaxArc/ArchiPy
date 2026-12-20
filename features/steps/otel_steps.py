@@ -22,6 +22,7 @@ from opentelemetry.trace import StatusCode
 
 from archipy.configs.base_config import BaseConfig
 from archipy.configs.config_template import OtelLogsExporter, OtelMetricsExporter
+from archipy.configs.sections.otel import OtelPushgatewayConfig
 from archipy.helpers.decorators import (
     count_calls,
     measure_duration,
@@ -29,7 +30,6 @@ from archipy.helpers.decorators import (
     trace_root,
     trace_span,
 )
-from archipy.configs.sections.otel import OtelPushgatewayConfig
 from archipy.helpers.errors import capture_exception
 from archipy.helpers.utils.otel_utils import OtelUtils
 from archipy.models.errors import ConfigurationError, NotFoundError
@@ -1078,7 +1078,7 @@ def step_then_providers_replay_safe(context):
 
 @when("a console logger provider is built with an in-memory log exporter")
 def step_when_console_logger_provider_built(context):
-    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+    from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 
     from archipy.configs.config_template import OpentelemetryConfig
     from archipy.helpers.utils._otel.providers import build_logger_provider
@@ -1104,15 +1104,18 @@ def step_then_logger_provider_replay_safe(context):
     assert isinstance(provider, ReplaySafeLoggerProvider), f"{type(provider).__name__} is not a ReplaySafeLoggerProvider"
 
 
-@then("a log record emitted outside a workflow should reach the exporter")
+@then("a log record emitted outside a workflow should preserve its severity and body")
 def step_then_log_record_reaches_exporter(context):
-    from opentelemetry._logs import LogRecord
+    from opentelemetry.logs import LogRecord, SeverityNumber
 
     scenario_context = get_current_scenario_context(context)
     provider = scenario_context.get("built_logger_provider")
-    provider.get_logger("archipy-replay-safe-bdd").emit(LogRecord(body="outside a workflow"))
-    bodies = [item.log_record.body for item in scenario_context.get("in_memory_log_exporter").get_finished_logs()]
-    assert bodies == ["outside a workflow"], bodies
+    provider.get_logger("archipy-replay-safe-bdd").emit(
+        LogRecord(body="outside a workflow", severity_number=SeverityNumber.WARN),
+    )
+    (exported,) = scenario_context.get("in_memory_log_exporter").get_finished_logs()
+    assert exported.log_record.body == "outside a workflow"
+    assert exported.log_record.severity_number == SeverityNumber.WARN
 
 
 @given("another library registered a replay-safe tracer provider before ArchiPy initialized OpenTelemetry")
@@ -1836,8 +1839,8 @@ def step_given_console_logs_captured(context):
     import sys
 
     from opentelemetry.instrumentation.logging.handler import LoggingHandler
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
+    from opentelemetry.sdk.logs import LoggerProvider
+    from opentelemetry.sdk.logs.export import SimpleLogRecordProcessor
     from opentelemetry.sdk.resources import Resource
 
     scenario_context = get_current_scenario_context(context)
@@ -2745,7 +2748,7 @@ def step_then_no_instrumentor_error(context):
 
 @given("FastAPI log records are {state} with a logger provider")
 def step_given_fastapi_logs(context: Context, state: str) -> None:
-    from opentelemetry.sdk._logs import LoggerProvider
+    from opentelemetry.sdk.logs import LoggerProvider
 
     scenario_context = get_current_scenario_context(context)
     config = BaseConfig.global_config()
@@ -3097,8 +3100,8 @@ def step_counter_series(context: Context, series: int, overflow: int) -> None:
 def step_attach_otel_logging_handler(context: Context, message: str) -> None:
     import warnings
 
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+    from opentelemetry.sdk.logs import LoggerProvider
+    from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
 
     from archipy.helpers.utils._otel.logging_handler import attach_logging_handler, detach_logging_handler
 
