@@ -19,7 +19,7 @@ Start [Redis](quickstart.md#prerequisites) and a disposable PostgreSQL instance.
 uv init --python 3.14 my_service
 cd my_service
 uv add "archipy[fastapi,dependency-injection,postgres,sqlalchemy,redis]" click uvicorn email-validator
-docker run --rm -d --name user-demo-db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=docs postgres:18-alpine
+docker run --rm -d --name user-demo-db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=docs postgres:19-alpine
 export POSTGRES_SQLALCHEMY__POSTGRES_DSN=postgresql+psycopg://postgres:docs@127.0.0.1:5432/postgres
 export PYTHONPATH=my_app
 ```
