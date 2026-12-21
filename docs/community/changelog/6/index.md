@@ -9,6 +9,7 @@ description: "Release history for the ArchiPy 6.x series"
 
 | Version | Date | Summary |
 |---------|------|---------|
+| [6.2.10](6.2.10.md) | 2026-12-21 | Updates integration tests, documentation CI, and the getting-started example to PostgreSQL 19. |
 | [6.2.9](6.2.9.md) | 2026-12-20 | Updates dependency minimums, uses public OpenTelemetry logging APIs, and restores Temporal time-skipping tests. |
 | [6.2.8](6.2.8.md) | 2026-12-13 | Adds collapsible navigation, corrects service examples, and tests documentation in Chromium and against PostgreSQL and Redis. |
 | [6.2.7](6.2.7.md) | 2026-12-13 | Updates tutorials and API navigation, fixes reference rendering and install commands, and adds documentation checks. |
