@@ -341,12 +341,12 @@ class AttachmentHandler:
         with httpx2.stream("GET", url, timeout=config.ATTACHMENTS.URL_TIMEOUT) as response:
             response.raise_for_status()
             for chunk in response.iter_bytes():
-                content.extend(chunk)
-                if len(content) > limit:
+                if len(content) + len(chunk) > limit:
                     raise InvalidArgumentError(
                         argument_name="attachment",
                         additional_data={"reason": "url_content_too_large", "max_size": limit},
                     )
+                content.extend(chunk)
         return bytes(content)
 
     @staticmethod

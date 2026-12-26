@@ -207,6 +207,11 @@ Feature: Email adapter
       | file:///etc/passwd        | unsupported_url_scheme |
       | http://127.0.0.1:9/secret | url_host_not_allowed   |
 
+  Scenario: Reject a URL attachment with a truncated gzip response
+    Given no SMTP server is configured
+    When I try to create a URL attachment from a truncated gzip response
+    Then the attachment is rejected as an invalid argument with reason "create_failed"
+
   Scenario: A URL attachment larger than the maximum size is rejected while streaming
     Given no SMTP server is configured
     When I try to create a URL attachment of 20 bytes with a maximum size of 10 bytes

@@ -246,6 +246,10 @@ class MinioAdapter(MinioPort, MinioExceptionHandlerMixin):
                 proxies_config=cast("Any", self.configs.PROXIES_CONFIG),
                 tcp_keepalive=self.configs.TCP_KEEPALIVE,
                 user_agent_extra=self.configs.USER_AGENT_EXTRA,
+                # Botocore 1.45.8 supports probe timing, but botocore-stubs 1.43.126 lacks these arguments.
+                tcp_keepalive_idle=self.configs.TCP_KEEPALIVE_IDLE,  # ty: ignore[unknown-argument]
+                tcp_keepalive_interval=self.configs.TCP_KEEPALIVE_INTERVAL,  # ty: ignore[unknown-argument]
+                tcp_keepalive_count=self.configs.TCP_KEEPALIVE_COUNT,  # ty: ignore[unknown-argument]
             )
 
             # Create boto3 S3 client
