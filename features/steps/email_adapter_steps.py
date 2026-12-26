@@ -1,4 +1,5 @@
 import base64
+import gzip
 import json
 import smtplib
 import socket
@@ -232,7 +233,7 @@ def step_given_binary_attachment(context, filename, content):
     scenario_context.store("attachment", attachment)
 
 
-def _start_http_server(context, content):
+def _start_http_server(context, content, *, truncated_gzip=False):
     """Serve ``content`` on a local HTTP server; return its URL prefix and the list of requested paths."""
     requested = []
 
@@ -241,6 +242,9 @@ def _start_http_server(context, content):
             requested.append(self.path)
             payload = content.encode()
             self.send_response(200)
+            if truncated_gzip:
+                payload = gzip.compress(payload)[:-8]  # Omit the checksum and size trailer.
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -287,6 +291,12 @@ def step_when_create_url_attachment(context, url):
         AttachmentHandler.create_attachment(source=url, filename="x.bin", attachment_type=EmailAttachmentType.URL)
     except Exception as exception:
         scenario_context.store("error", exception)
+
+
+@when("I try to create a URL attachment from a truncated gzip response")
+def step_when_truncated_gzip_attachment(context):
+    base_url, _ = _start_http_server(context, "partial attachment", truncated_gzip=True)
+    step_when_create_url_attachment(context, f"{base_url}/truncated.bin")
 
 
 @when('I try to create a URL attachment of {size:d} bytes with a maximum size of {max_size:d} bytes')

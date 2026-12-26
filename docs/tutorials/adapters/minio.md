@@ -58,8 +58,13 @@ All of these are optional; unset keeps the previous behavior.
 | `PROXIES`          | Proxy URLs by protocol, e.g. `{"https": "http://proxy:3128"}`; may hold credentials            |
 | `PROXIES_CONFIG`   | Extra botocore proxy settings, e.g. `proxy_ca_bundle`                                          |
 | `TCP_KEEPALIVE`    | Enable the TCP keep-alive socket option                                                        |
+| `TCP_KEEPALIVE_IDLE` | Idle seconds before the first probe |
+| `TCP_KEEPALIVE_INTERVAL` | Seconds between probes |
+| `TCP_KEEPALIVE_COUNT` | Unanswered probes before dropping the connection |
 | `USER_AGENT_EXTRA` | Text appended to the `User-Agent` header                                                       |
 | `PROFILE_NAME`     | Shared AWS profile; profiles with `role_arn` assume a role through STS. Explicit keys override it |
+
+Set `MINIO__TCP_KEEPALIVE=true` to enable probes. Each timing or count option accepts a positive integer. Leave it unset to keep the system default.
 
 ```bash
 MINIO__PROFILE_NAME=staging

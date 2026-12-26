@@ -71,6 +71,9 @@ def step_adapter_with_client_options(context, keepalive, agent, proxy, cert):
     scenario_context = get_current_scenario_context(context)
     update = {
         "TCP_KEEPALIVE": None if keepalive == "none" else keepalive == "true",
+        "TCP_KEEPALIVE_IDLE": 60 if keepalive == "true" else None,
+        "TCP_KEEPALIVE_INTERVAL": 10 if keepalive == "true" else None,
+        "TCP_KEEPALIVE_COUNT": 3 if keepalive == "true" else None,
         "USER_AGENT_EXTRA": None if agent == "none" else agent,
         "PROXIES": None if proxy == "none" else {"http": proxy, "https": proxy},
         "CLIENT_CERT": None if cert == "none" else "/nonexistent/client.pem",
@@ -88,6 +91,9 @@ def step_s3_client_options(context):
     client = get_minio_adapter(context)._client
     config = client.meta.config
     assert config.tcp_keepalive == options["TCP_KEEPALIVE"]
+    assert config.tcp_keepalive_idle == options["TCP_KEEPALIVE_IDLE"]
+    assert config.tcp_keepalive_interval == options["TCP_KEEPALIVE_INTERVAL"]
+    assert config.tcp_keepalive_count == options["TCP_KEEPALIVE_COUNT"]
     assert config.proxies == options["PROXIES"]
     if options["USER_AGENT_EXTRA"]:
         assert options["USER_AGENT_EXTRA"] in config.user_agent_extra

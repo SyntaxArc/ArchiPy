@@ -68,6 +68,21 @@ class MinioConfig(BaseModel):
         default=None,
         description="Enable the TCP keep-alive socket option. None keeps the botocore default (disabled)",
     )
+    TCP_KEEPALIVE_IDLE: int | None = Field(
+        default=None,
+        ge=1,
+        description="Idle seconds before the first probe when TCP keepalive is enabled",
+    )
+    TCP_KEEPALIVE_INTERVAL: int | None = Field(
+        default=None,
+        ge=1,
+        description="Seconds between probes when TCP keepalive is enabled",
+    )
+    TCP_KEEPALIVE_COUNT: int | None = Field(
+        default=None,
+        ge=1,
+        description="Unanswered probes before dropping a connection when TCP keepalive is enabled",
+    )
     USER_AGENT_EXTRA: str | None = Field(
         default=None,
         description="Text appended to the User-Agent header of every request",
