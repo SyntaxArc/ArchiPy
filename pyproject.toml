@@ -158,7 +158,7 @@ exclude_type_checking_imports = true
 name = "ArchiPy layers: adapters -> helpers -> configs -> models"
 type = "layers"
 layers = ["archipy.adapters", "archipy.helpers", "archipy.configs", "archipy.models"]
-ignore_imports = [
+ignored_imports = [
     # Function-scoped import of the default Redis store; helpers-configs.mdc allows it and a store= argument replaces it
     "archipy.helpers.interceptors.grpc.rate_limit.grpc_rate_limit_interceptor -> archipy.adapters.redis.adapters",
 ]
