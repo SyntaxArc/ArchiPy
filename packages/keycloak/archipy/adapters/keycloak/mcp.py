@@ -1,5 +1,7 @@
 """Keycloak access token verification for the optional FastMCP transport."""
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING, override
 
 from fastmcp.server.auth.providers.jwt import JWTVerifier
