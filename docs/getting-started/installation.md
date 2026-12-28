@@ -90,6 +90,7 @@ package (see [Adapter extras and workspace packages](#adapter-extras-and-workspa
 | `archipy[parsian-ipg-async]`    | Parsian payment gateway (`archipy-parsian-ipg[async]`: zeep, httpx2); workspace      | Async       |
 | `archipy[saman-ipg]`            | Saman payment gateway (`archipy-saman-ipg`: httpx2); workspace                       | Sync, async |
 | `archipy[fastapi]`              | FastAPI integration with middleware and utilities                                    | Async       |
+| `archipy[mcp]`                  | **Beta** FastAPI MCP servers. Add `keycloak` for [authentication](../tutorials/helpers/utils.md#authenticated-mcp-tools). | Async       |
 | `archipy[grpc]`                 | gRPC, health checking and protobuf for interceptors                                  | Sync, async |
 | `archipy[pydantic-ai]`          | Pydantic AI (`pydantic-ai-slim`) agent integration                                   | Async       |
 | `archipy[otel]`                 | OpenTelemetry SDK, OTLP and Prometheus exporters, httpx/requests/threading/system metrics | Sync, async |

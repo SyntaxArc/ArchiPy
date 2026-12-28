@@ -21,6 +21,7 @@ Base utility class providing foundational helpers shared across other utility cl
 
 `AppUtils` creates FastAPI apps, Uvicorn settings, gRPC servers and client channels.
 See [Health Checks and Shutdown](../../tutorials/health_checks.md) for lifecycle examples.
+See [Authenticated MCP tools (beta)](../../tutorials/helpers/utils.md#authenticated-mcp-tools) for per-path scopes and Keycloak authentication.
 
 ::: archipy.helpers.utils.app_utils
 
