@@ -14,6 +14,7 @@ in a Python 3.14+ project.
 | Tutorial | What you can check | Requires |
 |---|---|---|
 | [Load application settings](config_management.md) | Change the page limit and see the SQL count threshold follow it | Core package |
+| [Serve MCP tools (beta)](mcp.md) | Share one REST handler across two MCP servers with different scopes | `archipy[fastapi,mcp,keycloak]` and Keycloak |
 | [Cache a function](cache.md) | Make three calls and see only two computations | `archipy[cache]` |
 | [Save a user in SQLite](adapters/sqlite.md) | Read a committed change and roll back a duplicate insert | `archipy[aiosqlite]` |
 | [Expire a Redis key](adapters/redis.md#basic-usage) | Read a TTL and confirm deletion with either client | `archipy[redis]` and Redis |

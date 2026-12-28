@@ -49,6 +49,7 @@ nav = [
             { "Utils" = "tutorials/helpers/utils.md" },
         ] },
         { "Configuration" = "tutorials/config_management.md" },
+        { "MCP (beta)" = "tutorials/mcp.md" },
         { "BDD Testing" = "tutorials/testing_strategy.md" },
         { "Error Handling" = "tutorials/error_handling.md" },
         { "Dependency Injection" = "tutorials/dependency_injection.md" },
