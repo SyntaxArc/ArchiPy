@@ -15,8 +15,7 @@ description: Share FastAPI handlers across REST and multiple MCP servers with Ke
 uv add "archipy[fastapi,mcp,keycloak]"
 ```
 
-Create the FastAPI application as usual, then call
-`app.mcp()` once per server. FastAPI manages routing and lifespan for stateless Streamable HTTP.
+Call `create_keycloak_mcp(app, config.KEYCLOAK, path)` once per server. It calls `app.mcp()` with the verifier and middleware. FastAPI manages routing and lifespan for stateless Streamable HTTP.
 An application that never calls `app.mcp()` has no MCP endpoint.
 
 ## Configure authentication and hosts
@@ -50,10 +49,9 @@ making an HTTP request to the REST route.
 
 ```python
 from fastmcp.server.auth import require_scopes
-from fastmcp.server.middleware import AuthMiddleware
 
 from archipy.adapters.keycloak.auth import get_authenticated_actor_and_owner
-from archipy.adapters.keycloak.mcp import KeycloakMCPVerifier, require_tool_auth
+from archipy.adapters.keycloak.mcp import create_keycloak_mcp, mcp_auth
 from archipy.configs.base_config import BaseConfig
 from archipy.helpers.utils.app_utils import AppUtils
 
@@ -61,16 +59,8 @@ config = BaseConfig()
 BaseConfig.set_global(config)
 app = AppUtils.create_fastapi_app(config)
 
-users = app.mcp(
-    path="/mcp/user",
-    auth=KeycloakMCPVerifier(config.KEYCLOAK),
-    middleware=[AuthMiddleware(auth=require_tool_auth)],
-)
-admins = app.mcp(
-    path="/mcp/admin",
-    auth=KeycloakMCPVerifier(config.KEYCLOAK),
-    middleware=[AuthMiddleware(auth=require_tool_auth)],
-)
+users = create_keycloak_mcp(app, config.KEYCLOAK, "/mcp/user")
+admins = create_keycloak_mcp(app, config.KEYCLOAK, "/mcp/admin")
 
 
 @users.tool(auth=require_scopes("catalog.read"))
@@ -116,7 +106,7 @@ FastAPI dependencies, including global guards, do not protect MCP requests. MCP 
 likewise do not protect REST routes. Use separate entry points around shared business logic
 when a route needs FastAPI dependency injection.
 
-Pass `auth` to each server. The `require_tool_auth` middleware hides and denies tools without
+The helper installs `KeycloakMCPMiddleware`, which hides and denies tools without
 an explicit authorization check. Without this middleware, FastMCP can expose tools without
 explicit checks to any authenticated caller. Use `require_scopes` to require every listed scope.
 Simply registering a REST route never adds a tool.
@@ -133,6 +123,71 @@ The outermost delegated `act.sub` or `act.client_id` identifies the actor. Deleg
 In an order service, pass both values from `get_authenticated_actor_and_owner()` to
 `await order_logic.get_orders(actor=actor, owner=owner)`. Check that the actor may read orders
 for that owner before returning any data. Keep tokens and arguments out of logs.
+
+## Add a Keycloak tool policy (beta)
+
+For a private profile tool, add this registration after creating the two servers above.
+Grant the caller the OAuth scope `profiles.read`. The OpenID Connect scope `openid` requests identity
+information and does not grant access to profiles. A Keycloak UMA permission is a separate resource and scope pair.
+Configure Keycloak to include realm roles in `realm_access.roles` and client roles in
+`resource_access[CLIENT_ID].roles` in the access token. Enable Authorization Services
+for the configured client and grant the `read` scope on the `profiles` resource through a Keycloak policy.
+
+```python
+@users.tool(
+    auth=[
+        require_scopes("profiles.read"),
+        mcp_auth(
+            resource_type="users",
+            resource_type_param="user_uuid",
+            required_roles=frozenset({"reader", "support"}),
+            required_permissions=(("profiles", "read"),),
+            admin_roles=frozenset({"support"}),
+            require_organization=True,
+        ),
+    ],
+)
+async def profile_owner(user_uuid: str) -> str:
+    return user_uuid
+```
+
+Only the user server exposes this tool. Discovery checks scopes, roles, organization and UMA permissions.
+Invocation repeats those checks and compares the top-level `user_uuid` string with the token subject.
+A reader can request their own ID. Support staff can request another user's ID if all other checks pass.
+Missing or empty IDs fail even for support staff. For resources such as orders, check the stored owner
+in your business logic. An order ID does not identify a user.
+
+For database records, query by record ID, owner type and owner UUID together. Check the actor's delegation
+rights before returning or changing a record. Apply the same business rule to REST and gRPC callers.
+An administrator role bypasses only the subject comparison inside the guard.
+
+The helper installs `KeycloakMCPMiddleware()` on each server. FastMCP's auth callback alone
+does not receive arguments. Without this middleware, resource-protected tools stay hidden and calls fail.
+The middleware also denies tools without explicit auth. Existing scope-only tools can keep using
+`AuthMiddleware(auth=require_tool_auth)`.
+
+### Policy defaults and token lifetime
+
+With `create_keycloak_mcp`, omit `require_organization` to inherit the Keycloak setting.
+Use `True` to require a selection or `False` to permit personal access on one tool.
+Scope-only tools inherit the setting. If you pass `KeycloakMCPVerifier` directly to `app.mcp()`,
+its organization requirement applies to the whole HTTP request before tool checks.
+
+For a [shared Keycloak policy](adapters/keycloak.md#share-authorization-rules-across-fastapi-grpc-and-mcp),
+use `@users.tool(auth=mcp_auth(**policy))`. Keep tool-specific resource arguments on the guard.
+
+Use `mcp_auth(required_scopes=frozenset({"profiles.read"}))` for the same scope policy as
+`fastapi_auth` and `grpc_auth`. Native `require_scopes` also supports FastMCP's scope challenges.
+Every check in an auth list must pass.
+
+The verifier checks signed JWTs locally. Removing a role or ending a session may leave a previously
+issued token usable until it expires. Use short access-token lifetimes. If immediate revocation matters,
+check session or token activity against Keycloak before sensitive operations. A nonzero
+`REMOTE_CACHE_TTL_SECONDS` can also delay updates to UMA decisions.
+Debug logs from `archipy.adapters.keycloak.mcp` report denial categories without token or argument values.
+
+These protections apply to HTTP. FastMCP skips OAuth checks over STDIO. Keep protected tools off STDIO
+unless the calling process has an independent authorization boundary.
 
 ## Connect to both servers
 
@@ -159,7 +214,7 @@ async def main() -> None:
         connect("/mcp/user", os.environ["USER_TOKEN"]) as users,
         connect("/mcp/admin", os.environ["ADMIN_TOKEN"]) as admins,
     ):
-        assert {tool.name for tool in await users.list_tools()} == {"categories"}
+        assert "categories" in {tool.name for tool in await users.list_tools()}
         assert {tool.name for tool in await admins.list_tools()} == {"list_categories", "identity"}
         public_catalog = await users.call_tool("categories", {})
         admin_catalog = await admins.call_tool("list_categories", {})

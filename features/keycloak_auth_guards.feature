@@ -319,14 +319,14 @@ Feature: Keycloak Auth Guards Testing
       | async | envoy  |
 
   @organization-scope
-  Scenario Outline: Auth guards read UserInfo organizations while access tokens stay minimal
+  Scenario Outline: Auth guards apply organization selection and overrides across transports
     Given a keycloak auth realm with a client via <via>
     And I enable organization of realm named "auth-realm"
     And I create a user with username "orguser" and password "pass123" using sync adapter
     And user "orguser" belongs to <count> organizations with organization IDs enabled in UserInfo
     And the default organization requirement is <configured>
     And the organization requirement of the guard is "<override>"
-    When user "orguser" obtains a token with organization scope "<scope>"
+    When user "orguser" obtains a token with organization scope "<scope>" for <transport>
     And the organization <transport> guard is called for user "orguser"
     Then the organization guard outcome is "<outcome>"
     And the keycloak auth context is cleared
@@ -361,9 +361,19 @@ Feature: Keycloak Auth Guards Testing
       | direct | 2     | multiple | false      | default  | grpc sync  | denied   |
       | direct | 1     | aliases  | false      | default  | grpc async | accepted |
       | direct | 2     | multiple | false      | default  | grpc async | denied   |
+      | direct | 0     | personal | false      | default  | mcp        | accepted |
+      | direct | 1     | selected | false      | true     | mcp        | accepted |
+      | direct | 2     | all      | false      | default  | mcp        | accepted |
+      | direct | 1     | all      | false      | true     | mcp        | denied   |
+      | direct | 0     | personal | true       | default  | mcp        | denied   |
+      | direct | 0     | personal | true       | false    | mcp        | accepted |
+      | direct | 0     | personal | false      | true     | mcp        | denied   |
+      | envoy  | 1     | selected | false      | true     | mcp        | accepted |
+      | direct | 1     | aliases  | false      | default  | mcp        | accepted |
+      | direct | 2     | multiple | false      | default  | mcp        | denied   |
 
   @organization-attributes
-  Scenario Outline: Auth guards preserve organization attributes returned by UserInfo
+  Scenario Outline: Auth guards preserve organization attributes across transports
     Given a keycloak auth realm with a client
     And I enable organization of realm named "auth-realm"
     And I create a user with username "orguser" and password "pass123" using sync adapter
@@ -376,7 +386,7 @@ Feature: Keycloak Auth Guards Testing
       | departments | ["engineering", "support"] |
       | locale      | ["de-DE"]                  |
       | custom_code | ["customer-42"]            |
-    When user "orguser" obtains a token with organization scope "<scope>"
+    When user "orguser" obtains a token with organization scope "<scope>" for <transport>
     And the organization <transport> guard is called for user "orguser"
     Then organization DTOs expose the configured attributes and preserve them when serialized
     And the keycloak auth context is cleared
@@ -389,29 +399,39 @@ Feature: Keycloak Auth Guards Testing
       | 2     | all      | grpc sync  |
       | 1     | selected | grpc async |
       | 2     | all      | grpc async |
+      | 1     | selected | mcp        |
+      | 2     | all      | mcp        |
 
   @ownership-integration
-  Scenario Outline: FastAPI resolves resource ownership from real Keycloak authentication
+  Scenario Outline: Guards resolve resource ownership from real Keycloak authentication
     Given a keycloak auth realm with a client
     And I enable organization of realm named "auth-realm"
     And I create a user with username "orguser" and password "pass123" using sync adapter
     And user "orguser" belongs to <count> organizations with organization IDs enabled in UserInfo
     And the default organization requirement is false
-    When user "orguser" obtains a token with organization scope "<scope>"
-    And the fastapi endpoint resolves ownership using "<resolver>" for user "orguser"
+    When user "orguser" obtains a token with organization scope "<scope>" for <transport>
+    And the <transport> endpoint resolves ownership using "<resolver>" for user "orguser"
     Then the authenticated ownership outcome is "<outcome>" for user "orguser"
     And the keycloak auth context is cleared
 
     Examples:
-      | count | scope            | resolver | outcome      |
-      | 0     | personal         | explicit | USER         |
-      | 2     | personal         | request  | USER         |
-      | 1     | selected         | explicit | ORGANIZATION |
-      | 2     | selected         | request  | ORGANIZATION |
-      | 1     | all              | request  | denied       |
-      | 2     | all              | explicit | denied       |
-      | 1     | aliases-selected | explicit | denied       |
-      | 1     | aliases-selected | request  | denied       |
+      | count | scope            | resolver | outcome      | transport |
+      | 0     | personal         | explicit | USER         | fastapi   |
+      | 2     | personal         | request  | USER         | fastapi   |
+      | 1     | selected         | explicit | ORGANIZATION | fastapi   |
+      | 2     | selected         | request  | ORGANIZATION | fastapi   |
+      | 1     | all              | request  | denied       | fastapi   |
+      | 2     | all              | explicit | denied       | fastapi   |
+      | 1     | aliases-selected | explicit | denied       | fastapi   |
+      | 1     | aliases-selected | request  | denied       | fastapi   |
+      | 0     | personal         | explicit | USER         | mcp       |
+      | 2     | personal         | request  | USER         | mcp       |
+      | 1     | selected         | explicit | ORGANIZATION | mcp       |
+      | 2     | selected         | request  | ORGANIZATION | mcp       |
+      | 1     | all              | request  | denied       | mcp       |
+      | 2     | all              | explicit | denied       | mcp       |
+      | 1     | aliases-selected | explicit | denied       | mcp       |
+      | 1     | aliases-selected | request  | denied       | mcp       |
 
   @malformed-user-uuid
   Scenario: FastAPI rejects a malformed UserInfo subject as unauthenticated
@@ -550,3 +570,143 @@ Feature: Keycloak Auth Guards Testing
       | user UUID                  |
       | organization UUID          |
       | selected organization UUID |
+
+  @oauth-scopes
+  Scenario Outline: All guards require every configured access-token scope
+    Given a keycloak auth realm with a client
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    And the keycloak guard requires OAuth scopes "<scopes>" via <style>
+    When user "orguser" obtains a token with organization scope "personal" for <transport>
+    And the organization <transport> guard is called for user "orguser"
+    Then the organization guard outcome is "<outcome>"
+    And the keycloak auth context is cleared
+
+    Examples:
+      | transport  | scopes              | outcome  | style  |
+      | fastapi    | openid              | accepted | inline |
+      | fastapi    | openid,orders.write | denied   | inline |
+      | fastapi    | OpenID              | denied   | inline |
+      | grpc sync  | openid              | accepted | inline |
+      | grpc sync  | openid,orders.write | denied   | inline |
+      | grpc sync  | OpenID              | denied   | inline |
+      | grpc async | openid              | accepted | inline |
+      | grpc async | openid,orders.write | denied   | inline |
+      | grpc async | OpenID              | denied   | inline |
+      | mcp        | openid              | accepted | inline |
+      | mcp        | openid,orders.write | denied   | inline |
+      | mcp        | OpenID              | denied   | inline |
+      | fastapi    | openid              | accepted | policy |
+      | fastapi    | openid,orders.write | denied   | policy |
+      | fastapi    | OpenID              | denied   | policy |
+      | grpc sync  | openid              | accepted | policy |
+      | grpc sync  | openid,orders.write | denied   | policy |
+      | grpc sync  | OpenID              | denied   | policy |
+      | grpc async | openid              | accepted | policy |
+      | grpc async | openid,orders.write | denied   | policy |
+      | grpc async | OpenID              | denied   | policy |
+      | mcp        | openid              | accepted | policy |
+      | mcp        | openid,orders.write | denied   | policy |
+      | mcp        | OpenID              | denied   | policy |
+
+  @oauth-scopes
+  Scenario: Unpack a shared Keycloak policy
+    Then all Keycloak guards accept unpacked policies and reject duplicate arguments
+
+  # MCP tools use the same realm, client and transport fixtures.
+  @mcp
+  Scenario Outline: Keycloak protects discovery and invocation
+    Given a keycloak auth realm with a client via <via>
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    When Keycloak issues an MCP token with "personal" ownership and "direct" delegation
+    Then MCP accepts only current Keycloak tokens for the configured issuer and audience
+
+    Examples:
+      | via    |
+      | direct |
+      | envoy  |
+
+  @mcp
+  Scenario Outline: An application chooses which tools to expose on <path>
+    Given a keycloak auth realm with a client via <via>
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    When Keycloak issues an MCP token with "personal" ownership and "direct" delegation
+    Then the MCP client on "<path>" can call "<allowed>" but cannot call "<excluded>"
+
+    Examples:
+      | path         | allowed | excluded | via    |
+      | /tools/v1    | read    | history  | direct |
+      | /history/mcp | history | read     | direct |
+      | /tools/v1    | read    | history  | envoy  |
+      | /history/mcp | history | read     | envoy  |
+
+  @mcp
+  Scenario: Keycloak requires an explicit audience
+    Then MCP authentication rejects a missing Keycloak audience
+
+  @mcp
+  Scenario Outline: MCP resolves owner <owner> and actor <actor> through <delegation>
+    Given a keycloak auth realm with a client via <via>
+    And I enable organization of realm named "auth-realm"
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    And user "orguser" belongs to 1 organizations with organization IDs enabled in UserInfo
+    When Keycloak issues an MCP token with "<selection>" ownership and "<delegation>" delegation
+    Then the MCP identity tool returns the "<owner>" owner and "<actor>" actor
+    And the keycloak auth context is cleared
+
+    Examples:
+      | selection | delegation | owner        | actor  | via    |
+      | personal  | direct     | USER         | USER   | direct |
+      | personal  | user       | USER         | USER   | direct |
+      | personal  | client     | USER         | CLIENT | direct |
+      | selected  | direct     | ORGANIZATION | USER   | direct |
+      | selected  | user       | ORGANIZATION | USER   | direct |
+      | selected  | client     | ORGANIZATION | CLIENT | direct |
+      | personal  | direct     | USER         | USER   | envoy  |
+      | personal  | user       | USER         | USER   | envoy  |
+      | personal  | client     | USER         | CLIENT | envoy  |
+      | selected  | direct     | ORGANIZATION | USER   | envoy  |
+      | selected  | user       | ORGANIZATION | USER   | envoy  |
+      | selected  | client     | ORGANIZATION | CLIENT | envoy  |
+
+  @mcp
+  Scenario Outline: Keycloak evaluates tool policies during discovery and before execution
+    Given a keycloak auth realm with a client via <via>
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    And I create a realm role named "auth-reader" with description "Reader" using sync adapter
+    And I assign realm role "auth-reader" to user "orguser" using sync adapter
+    And I create a client role named "auth-operator" for client "auth-client" with description "Operator" using sync adapter
+    And I assign client role "auth-operator" of client "auth-client" to user "orguser" using sync adapter
+    And the keycloak auth client "auth-client" guards resource "auth-doc" with scopes "read,write" and grants scope "read" to realm role "auth-reader"
+    When Keycloak issues an MCP token with "personal" ownership and "direct" delegation
+    Then MCP checks roles, permissions, organization and ownership before running tools
+
+    Examples:
+      | via    |
+      | direct |
+      | envoy  |
+
+  @mcp
+  Scenario Outline: Organization defaults apply unless a tool explicitly permits personal access
+    Given a keycloak auth realm with a client via <via>
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    When Keycloak issues an MCP token with "personal" ownership and "direct" delegation
+    Then only the explicitly personal tool is accessible on the organization server
+
+    Examples:
+      | via    |
+      | direct |
+      | envoy  |
+
+  @mcp
+  Scenario Outline: Removing a realm role affects newly issued access tokens
+    Given a keycloak auth realm with a client via <via>
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    And I create a realm role named "auth-reader" with description "Reader" using sync adapter
+    And I assign realm role "auth-reader" to user "orguser" using sync adapter
+    When Keycloak issues an MCP token with "personal" ownership and "direct" delegation
+    Then removing the reader role denies fresh tokens while the original token retains its role
+
+    Examples:
+      | via    |
+      | direct |
+      | envoy  |

@@ -1,6 +1,6 @@
 """Keycloak DTO package."""
 
-from archipy.models.dtos.keycloak.auth_dtos import ActorDTO, AuthenticatedUserDTO
+from archipy.models.dtos.keycloak.auth_dtos import ActorDTO, AuthenticatedUserDTO, KeycloakGuardPolicyDTO
 from archipy.models.dtos.keycloak.base import (
     KeycloakBaseDTO,
     KeycloakRequestDTO,
@@ -12,6 +12,7 @@ __all__ = [
     "ActorDTO",
     "AuthenticatedUserDTO",
     "KeycloakBaseDTO",
+    "KeycloakGuardPolicyDTO",
     "KeycloakRequestDTO",
     "KeycloakResponseDTO",
     "OwnerDTO",

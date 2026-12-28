@@ -51,12 +51,27 @@ See [resource ownership](../../tutorials/adapters/keycloak.md#resource-ownership
 
 ## MCP authentication (beta)
 
-Install `archipy[mcp,keycloak]` to use `archipy.adapters.keycloak.mcp`. This API is in beta and may change.
+Install `archipy[fastapi,mcp,keycloak]` to use `archipy.adapters.keycloak.mcp`. This API is in beta and may change.
 
-Pass `KeycloakMCPVerifier(config.KEYCLOAK)` as the `auth` argument to each `app.mcp()` call.
+Use `create_keycloak_mcp(app, config.KEYCLOAK, "/mcp")` for a FastAPI HTTP server with a Keycloak verifier
+and middleware. Each call registers a separate server.
 The verifier requires an expected audience and builds the request context from signed access-token claims.
 Include the organization ID in the access token when tools use organization ownership.
 
-Add `AuthMiddleware(auth=require_tool_auth)` to each server to hide and deny tools that lack an explicit
-authorization check. See [Authenticated MCP tools](../../tutorials/mcp.md)
-for independent user and admin endpoints.
+The middleware denies unguarded tools and makes
+tool arguments available for resource checks. Register a policy with `@server.tool(auth=mcp_auth(...))`.
+Combine it with OAuth scopes using `auth=[require_scopes("openid"), mcp_auth(...)]`. Both checks must pass.
+
+| Option | Behavior |
+| --- | --- |
+| `**policy` | Unpack a shared `KeycloakGuardPolicyDTO` with `mcp_auth(**policy)`. |
+| `required_scopes` | Require all listed OAuth scopes from the signed access token. |
+| `required_roles` | Accept any listed realm or configured client role from the signed token. |
+| `all_roles_required=True` | Require every listed role. |
+| `required_permissions` | Check every (resource, scope) pair with Keycloak UMA using the verifier's client and authorization cache settings. |
+| `resource_type`, `resource_type_param` | Set both together. The named tool argument must equal the subject at invocation. |
+| `admin_roles` | Allow any listed role to bypass only the subject comparison. |
+| `require_organization` | The helper inherits the configured default. True requires selection and False allows personal access. A directly installed verifier still enforces its HTTP policy. |
+| `lang` | Select the language for ArchiPy errors. FastMCP hides denied tools and returns generic failures. |
+
+See [Authenticated MCP tools](../../tutorials/mcp.md) for independent user and admin endpoints.

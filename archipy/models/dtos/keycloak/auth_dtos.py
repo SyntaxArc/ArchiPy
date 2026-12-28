@@ -1,8 +1,9 @@
 """Keycloak-related data transfer objects."""
 
+from typing import Any
 from uuid import UUID
 
-from pydantic import Field, SecretStr
+from pydantic import ConfigDict, Field, SecretStr
 
 from archipy.models.dtos.base_dtos import BaseDTO
 from archipy.models.dtos.keycloak.token_dtos import (
@@ -11,6 +12,33 @@ from archipy.models.dtos.keycloak.token_dtos import (
     KeycloakUserInfoDTO,
 )
 from archipy.models.types.actor_type import ActorType
+
+
+class KeycloakGuardPolicyDTO(BaseDTO):
+    """Access requirements shared by REST, gRPC and MCP guards.
+
+    Scope and role names are exact identifiers. A missing organization override
+    inherits the server default. Unpack with ``**policy`` on any guard.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+    required_scopes: frozenset[str] | None = None
+    required_roles: frozenset[str] | None = None
+    all_roles_required: bool = False
+    required_permissions: tuple[tuple[str, str], ...] | None = None
+    admin_roles: frozenset[str] | None = None
+    require_organization: bool | None = None
+
+    def keys(self) -> tuple[str, ...]:
+        """Expose only declared policy fields for Python keyword unpacking."""
+        return tuple(type(self).model_fields)
+
+    def __getitem__(self, key: str) -> Any:  # noqa: ANN401 - heterogeneous keyword values for **policy
+        """Return the validated value without converting nested types."""
+        if key not in type(self).model_fields:
+            raise KeyError(key)
+        return getattr(self, key)
 
 
 class ActorDTO(BaseDTO):
