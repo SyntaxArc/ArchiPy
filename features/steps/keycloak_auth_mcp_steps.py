@@ -1,6 +1,6 @@
 """Exercise Keycloak MCP guards through FastAPI and real HTTP transport messages."""
 
-from behave import then, when
+from behave import given, then, when
 from features.test_helpers_mcp import mcp_transport
 from behave.runner import Context
 
@@ -375,3 +375,67 @@ async def role_freshness(context: Context) -> None:
             assert not calls
         async with Client(mcp_transport(app, scenario.get("mcp_token"), "http://localhost/mcp")) as client:
             assert (await client.call_tool("read")).data == "ok"
+
+
+@given('the profile UMA grant is "{grant}"')
+def configure_profile_grant(context: Context, grant: str) -> None:
+    from features.test_helpers import get_current_scenario_context
+
+    scenario = get_current_scenario_context(context)
+    if grant == "enabled":
+        subject = scenario.get("user_id_orguser")
+        scenario.adapter.assign_realm_role(subject, "profile-access")
+        context.add_cleanup(scenario.adapter.remove_realm_role, subject, "profile-access")
+
+
+@given("the MCP client includes the profiles.read scope")
+def include_profile_scope(context: Context) -> None:
+    from features.test_helpers import get_current_scenario_context
+
+    adapter = get_current_scenario_context(context).adapter
+    admin = adapter.admin_adapter
+    client_id = adapter.get_client_id(adapter.configs.CLIENT_ID)
+    scope_id = admin.create_client_scope(
+        {"name": "profiles.read", "protocol": "openid-connect", "attributes": {"include.in.token.scope": "true"}},
+    )
+    context.add_cleanup(admin.delete_client_scope, scope_id)
+    admin.add_client_default_client_scope(client_id, scope_id, {})
+
+
+@then('the profile tool allows "{access}" access')
+async def verify_profile_access(context: Context, access: str) -> None:
+    from fastmcp import Client
+    from features.test_helpers import get_current_scenario_context
+    from archipy.adapters.keycloak.mcp import create_keycloak_mcp, mcp_auth
+    from archipy.models.dtos.keycloak import KeycloakGuardPolicyDTO
+
+    scenario = get_current_scenario_context(context)
+    config = scenario.adapter.configs.model_copy(deep=True)
+    config.TOKEN_VALIDATION.EXPECTED_AUDIENCE = "orders-api"
+    app = AppUtils.create_fastapi_app(BaseConfig())
+    users = create_keycloak_mcp(app, config, "/mcp/user")
+
+    profile_policy = KeycloakGuardPolicyDTO(
+        required_scopes=frozenset({"profiles.read"}),
+        required_roles=frozenset({"reader", "support"}),
+        required_permissions=(("profiles", "read"),),
+        admin_roles=frozenset({"support"}),
+        require_organization=True,
+    )
+
+    @users.tool(auth=mcp_auth(**profile_policy, resource_type="users", resource_type_param="user_uuid"))
+    async def profile_owner(user_uuid: str) -> str:
+        return user_uuid
+
+    subject = str(scenario.get("user_id_orguser"))
+    other = "44444444-4444-4444-8444-444444444444"
+    transport = mcp_transport(app, scenario.get("mcp_token"), "http://localhost/mcp/user")
+    async with app.router.lifespan_context(app), Client(transport) as client:
+        names = {tool.name for tool in await client.list_tools()}
+        assert names == (set() if access == "none" else {"profile_owner"}), names
+        for target, allowed in ((subject, access != "none"), (other, access == "any"), ("", False)):
+            result = await client.call_tool("profile_owner", {"user_uuid": target}, raise_on_error=False)
+            if allowed:
+                assert not result.is_error and result.data == target
+            else:
+                assert result.is_error
