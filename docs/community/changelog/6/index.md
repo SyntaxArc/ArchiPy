@@ -9,6 +9,7 @@ description: "Release history for the ArchiPy 6.x series"
 
 | Version | Date | Summary |
 |---------|------|---------|
+| [6.4.0](6.4.0.md) | 2026-12-28 | Adds beta Keycloak authentication, actor and owner resolution, and tool authorization for multiple MCP servers in one FastAPI app. |
 | [6.3.0](6.3.0.md) | 2026-12-26 | Adds MinIO TCP keepalive settings, checks email attachment size before buffering, and updates dependencies and test images. |
 | [6.2.10](6.2.10.md) | 2026-12-21 | Updates integration tests, documentation CI, and the getting-started example to PostgreSQL 19. |
 | [6.2.9](6.2.9.md) | 2026-12-20 | Updates dependency minimums, uses public OpenTelemetry logging APIs, and restores Temporal time-skipping tests. |
