@@ -48,3 +48,15 @@ See [resource ownership](../../tutorials/adapters/keycloak.md#resource-ownership
 ::: archipy.adapters.keycloak.auth
     options:
       show_source: false
+
+## MCP authentication (beta)
+
+Install `archipy[mcp,keycloak]` to use `archipy.adapters.keycloak.mcp`. This API is in beta and may change.
+
+Pass `KeycloakMCPVerifier(config.KEYCLOAK)` as the `auth` argument to each `app.mcp()` call.
+The verifier requires an expected audience and builds the request context from signed access-token claims.
+Include the organization ID in the access token when tools use organization ownership.
+
+Add `AuthMiddleware(auth=require_tool_auth)` to each server to hide and deny tools that lack an explicit
+authorization check. See [Authenticated MCP tools](../../tutorials/helpers/utils.md#authenticated-mcp-tools)
+for independent user and admin endpoints.

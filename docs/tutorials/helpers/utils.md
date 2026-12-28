@@ -305,3 +305,141 @@ For more examples and detailed documentation:
 
 > **Note**: This page contains examples of using ArchiPy's utility functions. For API details, see
 > the [Utils API Reference](../../api_reference/helpers/utils.md).
+
+## Authenticated MCP tools
+
+!!! warning "Beta"
+    ArchiPy's MCP integration is in beta. The Keycloak verifier and authorization helper may change
+    between releases. Pin the version you test and verify tool permissions before upgrading.
+
+Install `uv add "archipy[mcp,keycloak]"`. Create the FastAPI application as usual, then call
+`app.mcp()` once per server. FastAPI manages routing and lifespan for stateless Streamable HTTP.
+An application that never calls `app.mcp()` has no MCP endpoint.
+
+### Configure authentication and hosts
+
+Set the environment before starting the process. FastAPI and FastMCP read their host settings directly.
+Use hostnames without schemes in the allowed host list. Keep proxy Host and Origin headers consistent
+with the public URL and FastAPI trusted hosts.
+
+```dotenv
+FASTAPI_PUBLIC_URL=https://api.example.org
+FASTMCP_HTTP_ALLOWED_HOSTS=["internal.example.org"]
+KEYCLOAK__SERVER_URL=https://sso.example.org
+KEYCLOAK__REALM_NAME=orders
+KEYCLOAK__CLIENT_ID=orders-api
+KEYCLOAK__TOKEN_VALIDATION__EXPECTED_AUDIENCE=orders-api
+```
+
+### Run multiple MCP servers in one FastAPI app
+
+This example shares a public REST operation with the user server. Only the admin server exposes
+the identity tool. Omit the admin registration and its tools to keep that path unavailable.
+Replace the example import from `my_service` with your application's order service.
+
+| Path | Operation | Required scopes |
+| --- | --- | --- |
+| `/mcp/user` | `categories` | `catalog.read` |
+| `/mcp/user` | `get_orders` | `orders.read` |
+| `/mcp/admin` | `identity` | `identity.read` and `orders.admin` |
+| `/catalog/categories` | Public REST GET | None |
+
+```python
+from fastmcp.server.auth import require_scopes
+from fastmcp.server.middleware import AuthMiddleware
+
+from archipy.adapters.keycloak.auth import get_authenticated_actor_and_owner
+from archipy.adapters.keycloak.mcp import KeycloakMCPVerifier, require_tool_auth
+from my_service import order_logic
+from archipy.configs.base_config import BaseConfig
+from archipy.helpers.utils.app_utils import AppUtils
+
+config = BaseConfig()
+BaseConfig.set_global(config)
+app = AppUtils.create_fastapi_app(config)
+
+users = app.mcp(
+    path="/mcp/user",
+    auth=KeycloakMCPVerifier(config.KEYCLOAK),
+    middleware=[AuthMiddleware(auth=require_tool_auth)],
+)
+admins = app.mcp(
+    path="/mcp/admin",
+    auth=KeycloakMCPVerifier(config.KEYCLOAK),
+    middleware=[AuthMiddleware(auth=require_tool_auth)],
+)
+
+
+@users.tool(auth=require_scopes("catalog.read"))
+@app.get("/catalog/categories")
+async def categories() -> list[str]:
+    """List public product categories."""
+    return ["books", "music"]
+
+
+@users.tool(auth=require_scopes("orders.read"))
+async def get_orders():
+    """List orders accessible to the current actor for this owner."""
+    actor, owner = get_authenticated_actor_and_owner()
+    return await order_logic.get_orders(actor=actor, owner=owner)
+
+
+@admins.tool(auth=require_scopes("identity.read", "orders.admin"))
+async def identity() -> dict[str, str]:
+    """Return the acting party and resource owner for this request."""
+    actor, owner = get_authenticated_actor_and_owner()
+    return {"actor": actor.id, "owner": str(owner.owner_uuid)}
+```
+
+FastAPI dependencies, including global guards, do not protect MCP requests. MCP scope checks
+likewise do not protect REST routes. Use separate entry points around shared business logic
+when a route needs FastAPI dependency injection.
+
+Pass `auth` to each server. The `require_tool_auth` middleware hides and denies tools without
+an explicit authorization check. Without this middleware, FastMCP can expose tools without
+explicit checks to any authenticated caller. Use `require_scopes` to require every listed scope.
+Simply registering a REST route never adds a tool.
+
+Configure Keycloak to issue RS256 bearer access tokens with the API audience, a UUID subject,
+an expiry and the required scopes. The verifier reads realm signing keys from the configured server.
+Set `KEYCLOAK__TOKEN_VALIDATION__EXPECTED_ISSUER` when the public issuer differs from the internal realm URL.
+Use HTTPS in production.
+
+The MCP guard uses signed access-token claims. Include the organization ID in the access token's
+organization mapper for organization ownership. Select one organization. Set
+`KEYCLOAK__TOKEN_VALIDATION__REQUIRE_ORGANIZATION=true` to require one.
+The outermost delegated `act.sub` or `act.client_id` identifies the actor. Delegation preserves the owner.
+Check resource-level permissions in the business logic. Keep tokens and arguments out of logs.
+
+### Connect to both servers
+
+Install `uv add "fastmcp-slim[client]"` in the client project. Supply short-lived tokens at runtime.
+Give `USER_TOKEN` the `orders.read` scope and `ADMIN_TOKEN` both admin scopes from the table.
+Each client discovers only the tools authorized for its token on its own server.
+
+```python
+import asyncio
+import os
+
+from fastmcp import Client
+from fastmcp.client.transports import StreamableHttpTransport
+
+
+def connect(path: str, token: str) -> Client:
+    return Client(StreamableHttpTransport(f"https://api.example.org{path}", auth=token))
+
+
+async def main() -> None:
+    async with (
+        connect("/mcp/user", os.environ["USER_TOKEN"]) as users,
+        connect("/mcp/admin", os.environ["ADMIN_TOKEN"]) as admins,
+    ):
+        assert "identity" not in {tool.name for tool in await users.list_tools()}
+        assert "get_orders" not in {tool.name for tool in await admins.list_tools()}
+        orders = await users.call_tool("get_orders", {})
+        identity = await admins.call_tool("identity", {})
+        assert not orders.is_error and not identity.is_error
+
+
+asyncio.run(main())
+```

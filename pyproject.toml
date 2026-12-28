@@ -42,6 +42,7 @@ grpc = [
 jwt = ["pyjwt>=2.15.1"]
 kafka = ["archipy-kafka==0.1.0"]  # Pinned to core version on publish flow!
 keycloak = ["archipy-keycloak==0.1.0"]  # Pinned to core version on publish flow!
+mcp = ["fastapi[mcp]>=0.169.1"]
 minio = ["archipy-minio==0.1.0"]  # Pinned to core version on publish flow!
 parsian-ipg = ["archipy-parsian-ipg[sync]==0.1.0"]  # Pinned to core version on publish flow!
 parsian-ipg-async = ["archipy-parsian-ipg[async]==0.1.0"]  # Pinned to core version on publish flow!
@@ -124,6 +125,7 @@ dev = [
     "pre-commit-hooks>=6.0.0",
     "pre-commit>=4.7.0",
     "ruff>=0.17.8",
+    "time-machine>=2.19.0",
     "ty>=1.5.0",
     "types-grpcio>=1.86.1.20261226",
     "types-protobuf>=7.37.0.20261223",
