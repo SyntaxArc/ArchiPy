@@ -710,3 +710,25 @@ Feature: Keycloak Auth Guards Testing
       | via    |
       | direct |
       | envoy  |
+
+  @mcp
+  Scenario Outline: Profile tools enforce UMA permissions before a support role can bypass subject matching
+    Given a keycloak auth realm with a client via direct
+    And I enable organization of realm named "auth-realm"
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    And user "orguser" belongs to 1 organizations with organization IDs enabled in UserInfo
+    And I create a realm role named "reader" with description "Reader" using sync adapter
+    And I create a realm role named "support" with description "Support" using sync adapter
+    And I create a realm role named "profile-access" with description "UMA access" using sync adapter
+    And I assign realm role "<role>" to user "orguser" using sync adapter
+    And the keycloak auth client "auth-client" guards resource "profiles" with scopes "read" and grants scope "read" to realm role "profile-access"
+    And the profile UMA grant is "<grant>"
+    And the MCP client includes the profiles.read scope
+    When Keycloak issues an MCP token with "selected" ownership and "direct" delegation
+    Then the profile tool allows "<access>" access
+
+    Examples:
+      | role    | grant   | access |
+      | reader  | enabled | own    |
+      | support | enabled | any    |
+      | support | absent  | none   |
