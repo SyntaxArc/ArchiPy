@@ -58,5 +58,5 @@ The verifier requires an expected audience and builds the request context from s
 Include the organization ID in the access token when tools use organization ownership.
 
 Add `AuthMiddleware(auth=require_tool_auth)` to each server to hide and deny tools that lack an explicit
-authorization check. See [Authenticated MCP tools](../../tutorials/helpers/utils.md#authenticated-mcp-tools)
+authorization check. See [Authenticated MCP tools](../../tutorials/mcp.md)
 for independent user and admin endpoints.
