@@ -34,7 +34,6 @@ jobs:
         filters: |
           keycloak_adapter:
             - 'packages/keycloak/**'
-            - 'features/mcp.feature'
             - 'features/keycloak_adapter.feature'
           keycloak_tokens_groups:
             - 'packages/keycloak/**'
@@ -230,7 +229,6 @@ jobs:
             - '!features/grpc_rate_limit.feature'
             - '!features/kafka_adapters.feature'
             - '!features/kafka_clients_spans.feature'
-            - '!features/mcp.feature'
             - '!features/keycloak_adapter.feature'
             - '!features/keycloak_adapter_tokens_orgs.feature'
             - '!features/keycloak_adapter_management.feature'
@@ -348,7 +346,6 @@ jobs:
             features/grpc_rate_limit.feature
             features/kafka_adapters.feature
             features/kafka_clients_spans.feature
-            features/mcp.feature
             features/keycloak_adapter.feature
             features/keycloak_adapter_tokens_orgs.feature
             features/keycloak_adapter_management.feature
@@ -456,7 +453,6 @@ jobs:
         - id: keycloak_adapter
           name: Keycloak (realms, users and roles)
           features: >-
-            features/mcp.feature
             features/keycloak_adapter.feature
         - id: telemetry
           name: Telemetry
@@ -465,7 +461,7 @@ jobs:
             features/otel_configuration.feature
             features/pydantic_ai_otel.feature
         - id: keycloak_auth_guards
-          name: Keycloak (FastAPI auth guards)
+          name: Keycloak (FastAPI and MCP auth guards)
           features: >-
             features/keycloak_auth_guards.feature
         - id: light_sql

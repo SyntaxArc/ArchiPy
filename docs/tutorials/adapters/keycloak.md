@@ -833,6 +833,40 @@ client or logs in to Keycloak.
   changed permission then stays accepted for up to that long, so it is off (`0`) by default.
   `clear_keycloak_remote_cache()` drops the cache.
 
+## Share authorization rules across FastAPI, gRPC and MCP
+
+Use `required_scopes` to check the verified access token's space-separated `scope` claim.
+All listed scopes must match exactly, including case. Omitting the option adds no scope requirement.
+The `openid` scope requests OpenID Connect authentication. Use an application scope such as
+`orders.read` for order access. Roles and UMA permissions are independent checks.
+
+```python
+from archipy.adapters.keycloak.auth import fastapi_auth, grpc_auth
+from archipy.adapters.keycloak.mcp import mcp_auth
+from archipy.models.dtos.keycloak import KeycloakGuardPolicyDTO
+
+policy = KeycloakGuardPolicyDTO(
+    required_scopes=frozenset({"orders.read"}),
+    required_roles=frozenset({"reader", "support"}),
+)
+rest_guard = fastapi_auth(**policy)
+rpc_guard = grpc_auth(**policy)
+tool_guard = mcp_auth(**policy)
+```
+
+Unpacking supplies all six policy fields, including defaults. Python rejects duplicate keyword arguments.
+You can still configure the resource parameter and error language per transport.
+
+Use `Depends(rest_guard)` on a route, `@rpc_guard` on a servicer method and
+`@users.tool(auth=tool_guard)` on a [Keycloak MCP server](../mcp.md). The MCP import requires the MCP extra.
+Apply object authorization in shared business logic. Check the stored owner type and UUID and verify
+the actor may perform the operation. Comparing a path, request or tool argument to the subject is
+only appropriate when that argument identifies a user.
+
+Token scopes reflect issuance time. MCP reads roles and organization claims from signed access tokens.
+FastAPI and gRPC read those details from UserInfo. Configure the relevant mapper outputs for each transport.
+For immediate revocation, validate current access before sensitive actions and account for remote lookup caching.
+
 ## Organization Context
 
 `fastapi_auth` and `grpc_auth` read organization details from the authenticated Keycloak UserInfo response and populate

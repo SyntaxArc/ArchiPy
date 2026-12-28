@@ -20,7 +20,7 @@ from fastapi import Depends, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from archipy.adapters.keycloak.adapters import AsyncKeycloakAdapter, KeycloakAdapter
-from archipy.models.dtos.keycloak.auth_dtos import ActorDTO, AuthenticatedUserDTO
+from archipy.models.dtos.keycloak.auth_dtos import ActorDTO, AuthenticatedUserDTO, KeycloakGuardPolicyDTO
 from archipy.models.dtos.keycloak.owner_dto import OwnerDTO
 from archipy.models.dtos.keycloak.token_dtos import (
     KeycloakOrganizationClaimDTO,
@@ -362,14 +362,62 @@ def _check_resource_access(
         raise PermissionDeniedError(lang=lang, additional_data=additional_data)
 
 
+def _check_scopes(
+    claims: KeycloakTokenClaimsDTO,
+    required_scopes: frozenset[str] | None,
+    lang: LanguageType,
+) -> None:
+    """Require every configured OAuth scope from the verified access token."""
+    if required_scopes and not required_scopes.issubset((claims.scope or "").split()):
+        raise PermissionDeniedError(lang=lang, additional_data={"reason": "insufficient scope"})
+
+
+def _check_roles(
+    user_roles: set[str],
+    required_roles: frozenset[str] | None,
+    all_roles_required: bool,
+    lang: LanguageType,
+) -> None:
+    """Apply the same any/all role policy across transports."""
+    if required_roles:
+        roles_ok = (
+            user_roles.issuperset(required_roles) if all_roles_required else not user_roles.isdisjoint(required_roles)
+        )
+        if not roles_ok:
+            raise PermissionDeniedError(
+                lang=lang,
+                additional_data={"required_roles": list(required_roles)},
+            )
+
+
+async def _check_permissions_async(
+    keycloak: AsyncKeycloakAdapter,
+    token_str: str,
+    required_permissions: tuple[tuple[str, str], ...] | None,
+    lang: LanguageType,
+) -> None:
+    """Require every requested UMA permission."""
+    if required_permissions:
+        granted = await _cached_async_lookup(
+            keycloak,
+            "permissions",
+            token_str,
+            frozenset(required_permissions),
+            lambda: keycloak.check_permissions_batch(token_str, required_permissions),
+        )
+        missing = set(required_permissions) - granted
+        if missing:
+            raise PermissionDeniedError(
+                lang=lang,
+                additional_data={"missing_permissions": [f"{r}#{s}" for r, s in missing]},
+            )
+
+
 def _authorize_sync(
     keycloak: KeycloakAdapter,
     token_str: str,
     resource_uuid: str | None,
-    required_roles: frozenset[str] | None,
-    all_roles_required: bool,
-    required_permissions: tuple[tuple[str, str], ...] | None,
-    admin_roles: frozenset[str] | None,
+    policy: KeycloakGuardPolicyDTO,
     lang: LanguageType,
     resource_type: str | None = None,
 ) -> tuple[KeycloakUserInfoDTO, KeycloakTokenClaimsDTO, set[str]]:
@@ -379,10 +427,7 @@ def _authorize_sync(
         keycloak: Shared Keycloak adapter instance.
         token_str: Bearer access token.
         resource_uuid: Optional resource identifier for ownership checks.
-        required_roles: Roles the caller must hold.
-        all_roles_required: Whether all or any of ``required_roles`` must match.
-        required_permissions: UMA (resource, scope) pairs that must be granted.
-        admin_roles: Roles that bypass resource ownership checks.
+        policy: Authorization requirements shared by all transports.
         lang: Language for error messages.
         resource_type: Optional resource type label for error payloads.
 
@@ -400,6 +445,7 @@ def _authorize_sync(
     token_info = _as_claims(keycloak.get_token_info(token_str))
     if not token_info:
         raise TokenExpiredError(lang=lang)
+    _check_scopes(token_info, policy.required_scopes, lang)
 
     user_info = _cached_sync_lookup(
         keycloak,
@@ -414,18 +460,11 @@ def _authorize_sync(
     user_roles = _extract_roles(user_info, keycloak.configs.CLIENT_ID)
 
     if resource_uuid is not None:
-        _check_resource_access(user_info, resource_uuid, user_roles, admin_roles, lang, resource_type)
+        _check_resource_access(user_info, resource_uuid, user_roles, policy.admin_roles, lang, resource_type)
 
-    if required_roles:
-        roles_ok = (
-            user_roles.issuperset(required_roles) if all_roles_required else not user_roles.isdisjoint(required_roles)
-        )
-        if not roles_ok:
-            raise PermissionDeniedError(
-                lang=lang,
-                additional_data={"required_roles": list(required_roles)},
-            )
+    _check_roles(user_roles, policy.required_roles, policy.all_roles_required, lang)
 
+    required_permissions = policy.required_permissions
     if required_permissions:
         granted = _cached_sync_lookup(
             keycloak,
@@ -448,10 +487,7 @@ async def _authorize_async(
     keycloak: AsyncKeycloakAdapter,
     token_str: str,
     resource_uuid: str | None,
-    required_roles: frozenset[str] | None,
-    all_roles_required: bool,
-    required_permissions: tuple[tuple[str, str], ...] | None,
-    admin_roles: frozenset[str] | None,
+    policy: KeycloakGuardPolicyDTO,
     lang: LanguageType,
     resource_type: str | None = None,
 ) -> tuple[KeycloakUserInfoDTO, KeycloakTokenClaimsDTO, set[str]]:
@@ -462,6 +498,7 @@ async def _authorize_async(
     token_info = _as_claims(await keycloak.get_token_info(token_str))
     if not token_info:
         raise TokenExpiredError(lang=lang)
+    _check_scopes(token_info, policy.required_scopes, lang)
 
     user_info = await _cached_async_lookup(
         keycloak,
@@ -476,32 +513,11 @@ async def _authorize_async(
     user_roles = _extract_roles(user_info, keycloak.configs.CLIENT_ID)
 
     if resource_uuid is not None:
-        _check_resource_access(user_info, resource_uuid, user_roles, admin_roles, lang, resource_type)
+        _check_resource_access(user_info, resource_uuid, user_roles, policy.admin_roles, lang, resource_type)
 
-    if required_roles:
-        roles_ok = (
-            user_roles.issuperset(required_roles) if all_roles_required else not user_roles.isdisjoint(required_roles)
-        )
-        if not roles_ok:
-            raise PermissionDeniedError(
-                lang=lang,
-                additional_data={"required_roles": list(required_roles)},
-            )
+    _check_roles(user_roles, policy.required_roles, policy.all_roles_required, lang)
 
-    if required_permissions:
-        granted = await _cached_async_lookup(
-            keycloak,
-            "permissions",
-            token_str,
-            frozenset(required_permissions),
-            lambda: keycloak.check_permissions_batch(token_str, required_permissions),
-        )
-        missing = set(required_permissions) - granted
-        if missing:
-            raise PermissionDeniedError(
-                lang=lang,
-                additional_data={"missing_permissions": [f"{r}#{s}" for r, s in missing]},
-            )
+    await _check_permissions_async(keycloak, token_str, policy.required_permissions, lang)
 
     return user_info, token_info, user_roles
 
@@ -731,6 +747,7 @@ def fastapi_auth(
     lang: LanguageType = DEFAULT_LANG,
     *,
     require_organization: bool | None = None,
+    required_scopes: frozenset[str] | None = None,
 ) -> Callable[..., Any]:
     """FastAPI dependency for Keycloak authentication and resource-based authorization.
 
@@ -746,6 +763,7 @@ def fastapi_auth(
         resource_type: The type of resource being accessed (e.g., 'users', 'employees')
         required_roles: Set of role names that the user must have
         all_roles_required: If True, user must have all specified roles; if False, any role is sufficient
+        required_scopes: All required OAuth access-token scopes, matched exactly.
         required_permissions: List of (resource, scope) tuples to check
         admin_roles: Set of roles that grant administrative access to all resources
         lang: Language for error messages
@@ -760,13 +778,24 @@ def fastapi_auth(
         InvalidArgumentError: If the path parameter named by resource_type_param is missing from the request
         ConfigurationError: At decoration time, if only one of resource_type and resource_type_param is set
     """
-    if bool(resource_type) != bool(resource_type_param):
+    if (resource_type is not None or resource_type_param is not None) and (
+        not resource_type or not resource_type.strip() or not resource_type_param or not resource_type_param.strip()
+    ):
         # Setting one side only would silently skip the ownership check, so refuse to build the guard.
         raise ConfigurationError(
             operation="fastapi_auth",
             reason="resource_type and resource_type_param must be set together",
             lang=lang,
         )
+
+    policy = KeycloakGuardPolicyDTO(
+        required_scopes=required_scopes,
+        required_roles=required_roles,
+        all_roles_required=all_roles_required,
+        required_permissions=required_permissions,
+        admin_roles=admin_roles,
+        require_organization=require_organization,
+    )
 
     async def dependency(
         request: Request,
@@ -787,18 +816,15 @@ def fastapi_auth(
             keycloak,
             token_str,
             resource_uuid,
-            required_roles,
-            all_roles_required,
-            required_permissions,
-            admin_roles,
+            policy,
             lang,
             resource_type,
         )
 
         organization_required = (
             keycloak.configs.TOKEN_VALIDATION.REQUIRE_ORGANIZATION
-            if require_organization is None
-            else require_organization
+            if policy.require_organization is None
+            else policy.require_organization
         )
 
         # UserInfo without ``sub`` cannot name a caller; keep serving it, as before, without an auth context.
@@ -886,6 +912,7 @@ def grpc_auth(
     lang: LanguageType = DEFAULT_LANG,
     *,
     require_organization: bool | None = None,
+    required_scopes: frozenset[str] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Decorate gRPC servicer methods with authentication and authorization, sync or ``async def``.
 
@@ -903,6 +930,7 @@ def grpc_auth(
     Args:
         required_roles: Set of roles, user must have at least one (or all if all_roles_required=True)
         all_roles_required: If True, user must have all required_roles; if False, any one role is sufficient
+        required_scopes: All required OAuth access-token scopes, matched exactly.
         required_permissions: Tuple of (resource, scope) pairs that must be satisfied
         resource_attribute_name: Attribute name to extract resource UUID from context for ownership checking
         admin_roles: Set of admin roles that bypass resource ownership checks
@@ -913,6 +941,17 @@ def grpc_auth(
     Returns:
         Decorated function with authentication and authorization
     """
+    if resource_attribute_name is not None and not resource_attribute_name.strip():
+        raise ConfigurationError(operation="grpc_auth", reason="resource_attribute_name cannot be blank", lang=lang)
+
+    policy = KeycloakGuardPolicyDTO(
+        required_scopes=required_scopes,
+        required_roles=required_roles,
+        all_roles_required=all_roles_required,
+        required_permissions=required_permissions,
+        admin_roles=admin_roles,
+        require_organization=require_organization,
+    )
 
     def authorize_sync(request: object, context: object) -> None:
         token_str, resource_uuid = _grpc_token_and_resource(request, context, resource_attribute_name, lang)
@@ -921,10 +960,7 @@ def grpc_auth(
             keycloak,
             token_str,
             resource_uuid,
-            required_roles,
-            all_roles_required,
-            required_permissions,
-            admin_roles,
+            policy,
             lang,
         )
         AuthContextManager.set_auth_context(
@@ -935,8 +971,8 @@ def grpc_auth(
                 token_info,
                 require_organization=(
                     keycloak.configs.TOKEN_VALIDATION.REQUIRE_ORGANIZATION
-                    if require_organization is None
-                    else require_organization
+                    if policy.require_organization is None
+                    else policy.require_organization
                 ),
                 lang=lang,
             ),
@@ -949,10 +985,7 @@ def grpc_auth(
             keycloak,
             token_str,
             resource_uuid,
-            required_roles,
-            all_roles_required,
-            required_permissions,
-            admin_roles,
+            policy,
             lang,
         )
         AuthContextManager.set_auth_context(
@@ -963,8 +996,8 @@ def grpc_auth(
                 token_info,
                 require_organization=(
                     keycloak.configs.TOKEN_VALIDATION.REQUIRE_ORGANIZATION
-                    if require_organization is None
-                    else require_organization
+                    if policy.require_organization is None
+                    else policy.require_organization
                 ),
                 lang=lang,
             ),

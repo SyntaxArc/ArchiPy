@@ -19,7 +19,7 @@ from archipy.adapters.keycloak import auth as keycloak_auth
 from archipy.adapters.keycloak.adapters import AsyncKeycloakAdapter
 from archipy.adapters.keycloak.auth import AuthContextManager
 from archipy.helpers.errors.fastapi import setup_exception_handlers
-from archipy.models.dtos.keycloak.auth_dtos import AuthenticatedUserDTO
+from archipy.models.dtos.keycloak.auth_dtos import AuthenticatedUserDTO, KeycloakGuardPolicyDTO
 from archipy.models.dtos.keycloak.authz_dtos import (
     KeycloakAuthzPolicyRequestDTO,
     KeycloakAuthzResourceRequestDTO,
@@ -35,6 +35,7 @@ from archipy.models.dtos.keycloak.organization_dtos import (
     KeycloakOrganizationRequestDTO,
 )
 from archipy.models.dtos.keycloak.protocol_mapper_config_dtos import (
+    KeycloakOidcAudienceMapperConfigDTO,
     KeycloakOidcHardcodedClaimMapperConfigDTO,
     KeycloakOidcOrganizationMembershipMapperConfigDTO,
 )
@@ -1023,10 +1024,30 @@ def step_organization_guard_requirement(context, required):
 
 
 @when('user "{username}" obtains a token with organization scope "{scope}"')
-def step_organization_issue_token(context, username, scope):
+@when('user "{username}" obtains a token with organization scope "{scope}" for {transport}')
+def step_organization_issue_token(context, username, scope, transport="fastapi"):
     scenario_context = _ctx(context)
     adapter = _real_sync_adapter(scenario_context)
     organizations = scenario_context.get("token_organizations")
+    if transport == "mcp":
+        client_id = adapter.get_client_id(adapter.configs.CLIENT_ID)
+        audience = adapter.add_client_mapper_with_config(
+            client_id, "guard-audience", KeycloakOidcAudienceMapperConfigDTO(included_custom_audience="orders-api"),
+        )
+        context.add_cleanup(adapter.remove_client_mapper, client_id, audience.id)
+        if scope != "personal":
+            org = adapter.get_client_scope_by_name("organization")
+            mapper = next(
+                m for m in adapter.get_client_scope(org.id).protocol_mappers
+                if m.protocol_mapper == "oidc-organization-membership-mapper"
+            )
+            adapter.update_client_scope_mapper_config(
+                org.id, mapper.id, mapper.name,
+                KeycloakOidcOrganizationMembershipMapperConfigDTO(
+                    claim_name="organization", add_organization_id=True, add_organization_attributes=True,
+                    add_organization_domain=True, access_token_claim=True, userinfo_token_claim=True,
+                ),
+            )
     if scope == "selected":
         alias = next(iter(organizations))
         requested_scope = f"openid organization:{alias}"
@@ -1047,7 +1068,7 @@ def step_organization_issue_token(context, username, scope):
             mapper.name,
             KeycloakOidcOrganizationMembershipMapperConfigDTO(
                 claim_name="organization",
-                access_token_claim=False,
+                access_token_claim=transport == "mcp",
                 id_token_claim=False,
                 userinfo_token_claim=True,
             ),
@@ -1067,12 +1088,57 @@ def step_organization_issue_token(context, username, scope):
     response = adapter._openid_adapter.token(username=username, password="pass123", scope=requested_scope)
     verified_claims = adapter.get_token_info(response["access_token"])
     assert verified_claims is not None, "Keycloak token verification failed"
-    assert "organization" not in verified_claims.to_dict(), "Organization details leaked into the access token"
+    if transport != "mcp":
+        assert "organization" not in verified_claims.to_dict(), "Organization details leaked into the access token"
     scenario_context.store("access_tokens", {username: response["access_token"]})
+    scenario_context.store("organization_scope", scope)
     scenario_context.store("expected_organizations", expected_organizations)
     scenario_context.store(
         "expected_selected_organization", next(iter(expected_organizations.values())) if scope == "selected" else None,
     )
+
+
+async def _call_mcp_guard(scenario, username, *, ownership=False):
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+    from archipy.adapters.keycloak.mcp import create_keycloak_mcp, mcp_auth
+    from features.test_helpers_mcp import mcp_transport
+
+    config = _real_sync_adapter(scenario).configs.model_copy(deep=True)
+    config.TOKEN_VALIDATION.EXPECTED_AUDIENCE = "orders-api"
+    app = FastAPI()
+    server = create_keycloak_mcp(app, config)
+
+    @server.tool(auth=mcp_auth(**_auth_kwargs(scenario)))
+    async def inspect_identity() -> str:
+        scenario.store("organization_auth_context", AuthContextManager.get_auth_context())
+        if ownership:
+            try:
+                scenario.store("handler_result", _resolve_request_owner(scenario))
+            except keycloak_auth.PermissionDeniedError as exc:
+                scenario.store("owner_denied", True)
+                raise ToolError("Ownership denied") from exc
+        return "ok"
+
+    async with app.router.lifespan_context(app):
+        token = _access_token(scenario, username)
+        if scenario.get("organization_scope") == "multiple":
+            # Ambiguous claims are rejected before the MCP client can initialize.
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as http:
+                for method, params in (("tools/list", {}), ("tools/call", {"name": "inspect_identity"})):
+                    response = await http.post(
+                        "/mcp",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                    )
+                    assert response.status_code == 403, response.status_code
+                scenario.store("mcp_http_denied", True)
+                return
+        async with Client(mcp_transport(app, token, "http://localhost/mcp")) as client:
+            names = [tool.name for tool in await client.list_tools()]
+            result = await client.call_tool("inspect_identity", raise_on_error=False)
+            scenario.store("mcp_names", names)
+            scenario.store("mcp_denied", result.is_error)
 
 
 def _resolve_request_owner(scenario):
@@ -1094,6 +1160,9 @@ async def step_authenticated_ownership_endpoint(context, transport, resolver, us
     scenario = _ctx(context)
     scenario.store("ownership_resolver", resolver)
     scenario.store("ownership_transport", transport)
+    if transport == "mcp":
+        await _call_mcp_guard(scenario, username, ownership=True)
+        return
     if transport != "fastapi":
         mode = transport.split()[1]
         await _invoke_grpc(context, mode, (("authorization", f"Bearer {_access_token(scenario, username)}"),))
@@ -1114,7 +1183,14 @@ def step_authenticated_ownership_outcome(context, outcome, username):
     scenario = _ctx(context)
     # Rejection must come from ownership resolution after successful authentication, not from the guard.
     assert scenario.get("ownership_authenticated_context") is not None
-    if scenario.get("ownership_transport") == "fastapi":
+    if scenario.get("ownership_transport") == "mcp":
+        assert scenario.get("mcp_names") == ["inspect_identity"]
+        assert scenario.get("mcp_denied") == (outcome == "denied")
+        if outcome == "denied":
+            assert scenario.get("owner_denied")
+            return
+        result = scenario.get("handler_result")
+    elif scenario.get("ownership_transport") == "fastapi":
         response = scenario.get("app_response")
         expected_status = 403 if outcome == "denied" else 200
         assert response.status_code == expected_status, f"{response.status_code}: {response.text}"
@@ -1150,6 +1226,9 @@ def step_authenticated_ownership_outcome(context, outcome, username):
 async def step_organization_call_guard(context, transport, username):
     scenario_context = _ctx(context)
     scenario_context.store("organization_transport", transport)
+    if transport == "mcp":
+        await _call_mcp_guard(scenario_context, username)
+        return
     if transport != "fastapi":
         mode = transport.split()[1]
         await _invoke_grpc(context, mode, (("authorization", f"Bearer {_access_token(scenario_context, username)}"),))
@@ -1172,7 +1251,14 @@ async def step_organization_call_guard(context, transport, username):
 @then('the organization guard outcome is "{outcome}"')
 def step_organization_guard_outcome(context, outcome):
     scenario_context = _ctx(context)
-    if scenario_context.get("organization_transport") == "fastapi":
+    if scenario_context.get("organization_transport") == "mcp":
+        if scenario_context.get("mcp_http_denied"):
+            assert outcome == "denied" and scenario_context.get("organization_auth_context") is None
+            return
+        assert scenario_context.get("mcp_denied") == (outcome == "denied")
+        assert scenario_context.get("mcp_names") == ([] if outcome == "denied" else ["inspect_identity"])
+        auth_context = scenario_context.get("organization_auth_context")
+    elif scenario_context.get("organization_transport") == "fastapi":
         response = scenario_context.get("app_response")
         expected_status = 200 if outcome == "accepted" else 403
         assert response.status_code == expected_status, f"{response.status_code}: {response.text}"
@@ -1241,7 +1327,10 @@ def step_organization_custom_attributes(context):
 @then("organization DTOs expose the configured attributes and preserve them when serialized")
 def step_organization_attributes_preserved(context):
     scenario_context = _ctx(context)
-    if scenario_context.get("organization_transport") == "fastapi":
+    if scenario_context.get("organization_transport") == "mcp":
+        assert not scenario_context.get("mcp_denied")
+        auth_context = scenario_context.get("organization_auth_context")
+    elif scenario_context.get("organization_transport") == "fastapi":
         response = scenario_context.get("app_response")
         assert response.status_code == 200, f"{response.status_code}: {response.text}"
         auth_context = scenario_context.get("organization_auth_context")
@@ -1273,3 +1362,31 @@ def step_organization_attributes_preserved(context):
         assert serialized_context["selected_organization"]["plan"] == ["enterprise"]
     else:
         assert auth_context.selected_organization is None
+
+
+@given('the keycloak guard requires OAuth scopes "{scopes}" via {style}')
+def step_required_oauth_scopes(context, scopes, style):
+    required = frozenset(_split(scopes))
+    kwargs = _auth_kwargs(_ctx(context))
+    if style == "policy":
+        policy = KeycloakGuardPolicyDTO(required_scopes=required)
+        kwargs.update(**policy)
+    else:
+        assert style == "inline"
+        kwargs["required_scopes"] = required
+
+
+@then("all Keycloak guards accept unpacked policies and reject duplicate arguments")
+def step_unpack_guard_policy(context):
+    from archipy.adapters.keycloak.mcp import mcp_auth
+
+    policy = KeycloakGuardPolicyDTO(required_scopes=frozenset({"orders.read"}), require_organization=True)
+    assert {**policy} == policy.model_dump()
+    for guard in (keycloak_auth.fastapi_auth, keycloak_auth.grpc_auth, mcp_auth):
+        assert callable(guard(**policy))
+        try:
+            guard(**policy, require_organization=False)
+        except TypeError as error:
+            assert "require_organization" in str(error)
+            continue
+        raise AssertionError(f"{guard.__name__} accepted duplicate settings")
