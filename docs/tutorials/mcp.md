@@ -320,6 +320,63 @@ Reuse [the same policy across FastAPI, gRPC and MCP](adapters/keycloak.md#share-
 with `fastapi_auth(**profile_policy)` and `grpc_auth(**profile_policy)`. Supply each transport's
 resource parameters separately.
 
+## Guard resources and prompts with the same policy (beta)
+
+This section requires ArchiPy 6.6.0 or later. Use the guarded HTTP server
+`users` and the `profile_policy` defined above. A fixed resource describes the current caller.
+A URI template reads a specific profile. A prompt returns instructions for the client to use.
+
+```python
+from fastmcp import Context
+from fastmcp.dependencies import CurrentContext
+
+profile_guard = mcp_auth(**profile_policy, resource_type="users", resource_type_param="user_uuid")
+
+
+@users.resource("identity://self/info", auth=mcp_auth(**profile_policy))
+async def current_identity(ctx: Context = CurrentContext()) -> dict[str, str]:
+    """Describe the verified actor and effective owner."""
+    await ctx.debug("Reading current identity")
+    actor, owner = get_authenticated_actor_and_owner()
+    return {"actor": actor.id, "owner": str(owner.owner_uuid)}
+
+
+@users.resource("profiles://users/{user_uuid}", auth=profile_guard)
+async def profile_resource(user_uuid: str) -> str:
+    """Return the authorized profile identifier."""
+    return user_uuid
+
+
+@users.prompt(auth=profile_guard)
+async def profile_prompt(user_uuid: str) -> str:
+    """Prepare a summary request for the authorized profile."""
+    return f"Summarize the profile at profiles://users/{user_uuid}."
+```
+
+With a connected FastMCP `client` and your token's subject in `user_uuid`, run these checks.
+
+```python
+await client.list_resources()
+await client.list_resource_templates()
+await client.list_prompts()
+identity = await client.read_resource("identity://self/info")
+profile = await client.read_resource(f"profiles://users/{user_uuid}")
+prompt = await client.get_prompt("profile_prompt", {"user_uuid": user_uuid})
+```
+
+Repeat with another user's ID. A reader can discover the template and prompt but cannot use
+either for that ID. Support still needs UMA access. The prompt does not grant resource access.
+A fixed URI has no target parameter, so use the verified owner to filter stored records.
+
+FastMCP injects [CurrentContext](https://gofastmcp.com/docs/servers/context) for request operations.
+Read identity from ArchiPy inside each handler. Never persist tokens or caller identity in session state.
+Guarded resource results request private caching with zero freshness. Disable shared application caches
+for caller-specific data. Client cache hints cannot prevent a client from saving content.
+
+[Transforms](https://gofastmcp.com/docs/servers/transforms/transforms) can change the names and
+parameters clients see. Keep authorization on the original component. Generated tools without an
+explicit policy are denied. Test discovery and direct calls after applying any transform.
+
 ## Troubleshooting
 
 | Symptom | What to check |

@@ -650,7 +650,7 @@ Feature: Keycloak Auth Guards Testing
     And I create a user with username "orguser" and password "pass123" using sync adapter
     And user "orguser" belongs to 1 organizations with organization IDs enabled in UserInfo
     When Keycloak issues an MCP token with "<selection>" ownership and "<delegation>" delegation
-    Then the MCP identity tool returns the "<owner>" owner and "<actor>" actor
+    Then the MCP identity components return the "<owner>" owner and "<actor>" actor
     And the keycloak auth context is cleared
 
     Examples:
@@ -712,7 +712,7 @@ Feature: Keycloak Auth Guards Testing
       | envoy  |
 
   @mcp
-  Scenario Outline: Profile tools enforce UMA permissions before a support role can bypass subject matching
+  Scenario Outline: Profile components enforce UMA permissions before a support role can bypass subject matching
     Given a keycloak auth realm with a client via direct
     And I enable organization of realm named "auth-realm"
     And I create a user with username "orguser" and password "pass123" using sync adapter
@@ -725,10 +725,23 @@ Feature: Keycloak Auth Guards Testing
     And the profile UMA grant is "<grant>"
     And the MCP client includes the profiles.read scope
     When Keycloak issues an MCP token with "selected" ownership and "direct" delegation
-    Then the profile tool allows "<access>" access
+    Then the profile components allow "<access>" access
 
     Examples:
       | role    | grant   | access |
       | reader  | enabled | own    |
       | support | enabled | any    |
       | support | absent  | none   |
+
+  @mcp
+  Scenario Outline: MCP transforms preserve Keycloak guards through <via>
+    Given a keycloak auth realm with a client via <via>
+    And I create a user with username "orguser" and password "pass123" using sync adapter
+    When Keycloak issues an MCP token with "personal" ownership and "direct" delegation
+    Then transformed MCP components enforce subject checks and deny unguarded proxies
+    And the keycloak auth context is cleared
+
+    Examples:
+      | via    |
+      | direct |
+      | envoy  |
