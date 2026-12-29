@@ -14,7 +14,7 @@ classifiers = [
 dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
-    "httpx2>=2.18.2",
+    "httpx2>=2.18.4",
     "jdatetime>=6.1.1",
 ]
 license = { file = "LICENSE" }
@@ -30,9 +30,9 @@ cache = [
 dependency-injection = ["dependency-injector>=4.49.1"]
 elasticsearch = ["archipy-elasticsearch==0.1.0"]  # Pinned to core version on publish flow!
 elasticsearch-async = ["archipy-elasticsearch==0.1.0", "elasticsearch[async]>=9.6.2"]  # Pinned to core version on publish flow!
-fakeredis = ["fakeredis>=2.42.0"]
+fakeredis = ["fakeredis>=2.42.1"]
 fastapi = [
-    "fastapi[all]>=0.169.1",
+    "fastapi[all]>=0.170.1",
 ]
 grpc = [
     "grpcio>=1.86.1",
@@ -42,7 +42,7 @@ grpc = [
 jwt = ["pyjwt>=2.15.1"]
 kafka = ["archipy-kafka==0.1.0"]  # Pinned to core version on publish flow!
 keycloak = ["archipy-keycloak==0.1.0"]  # Pinned to core version on publish flow!
-mcp = ["fastapi[mcp]>=0.169.1"]
+mcp = ["fastapi[mcp]>=0.170.1"]
 minio = ["archipy-minio==0.1.0"]  # Pinned to core version on publish flow!
 parsian-ipg = ["archipy-parsian-ipg[sync]==0.1.0"]  # Pinned to core version on publish flow!
 parsian-ipg-async = ["archipy-parsian-ipg[async]==0.1.0"]  # Pinned to core version on publish flow!
@@ -50,7 +50,7 @@ mysql = ["archipy-mysql[sync]==0.1.0"]  # Pinned to core version on publish flow
 mysql-async = ["archipy-mysql[async]==0.1.0"]  # Pinned to core version on publish flow!
 postgres = ["archipy-postgres==0.1.0"]  # Pinned to core version on publish flow!
 pydantic-ai = [
-    "pydantic-ai-slim>=2.84.0",
+    "pydantic-ai-slim>=2.85.0",
 ]
 redis = ["archipy-redis==0.1.0"]  # Pinned to core version on publish flow!
 saman-ipg = ["archipy-saman-ipg==0.1.0"]  # Pinned to core version on publish flow!
@@ -136,7 +136,7 @@ dev = [
 docs = [
     "mkdocstrings-python>=2.0.12",
     "mkdocstrings>=1.0.8",
-    "pymdown-extensions>=14.0.1",
+    "pymdown-extensions>=14.1",
     "zensical>=0.1.8",
 ]
 

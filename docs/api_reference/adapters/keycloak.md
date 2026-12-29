@@ -58,8 +58,10 @@ and middleware. Each call registers a separate server.
 The verifier requires an expected audience and builds the request context from signed access-token claims.
 Include the organization ID in the access token when tools use organization ownership.
 
-The middleware denies unguarded tools and makes
-tool arguments available for resource checks. Register a policy with `@server.tool(auth=mcp_auth(...))`.
+The middleware requires explicit authorization on tools, resources, resource templates and prompts.
+Pass `auth=mcp_auth(...)` to `@server.tool`, `@server.resource` or `@server.prompt`.
+[Resource and prompt support](../../tutorials/mcp.md#guard-resources-and-prompts-with-the-same-policy-beta)
+requires ArchiPy 6.6.0 or later. Guarded reads return private cache hints with a zero TTL.
 Combine it with OAuth scopes using `auth=[require_scopes("openid"), mcp_auth(...)]`. Both checks must pass.
 
 | Option | Behavior |
@@ -69,9 +71,9 @@ Combine it with OAuth scopes using `auth=[require_scopes("openid"), mcp_auth(...
 | `required_roles` | Accept any listed realm or configured client role from the signed token. |
 | `all_roles_required=True` | Require every listed role. |
 | `required_permissions` | Check every (resource, scope) pair with Keycloak UMA using the verifier's client and authorization cache settings. |
-| `resource_type`, `resource_type_param` | Set both together. The named tool argument must equal the subject at invocation. |
+| `resource_type`, `resource_type_param` | Set both together. The named tool argument, prompt argument or URI template parameter must equal the subject at invocation. |
 | `admin_roles` | Allow any listed role to bypass only the subject comparison. |
 | `require_organization` | The helper inherits the configured default. True requires selection and False allows personal access. A directly installed verifier still enforces its HTTP policy. |
-| `lang` | Select the language for ArchiPy errors. FastMCP hides denied tools and returns generic failures. |
+| `lang` | Select the language for ArchiPy errors. FastMCP hides denied components and returns generic failures. |
 
 See [Authenticated MCP tools](../../tutorials/mcp.md) for independent user and admin endpoints.

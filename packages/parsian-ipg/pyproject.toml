@@ -13,10 +13,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-sync = ["zeep>=5.0.0", "requests[socks]>=2.34.2"]
+sync = ["zeep>=5.0.1", "requests[socks]>=2.34.2"]
 async = [
-    "zeep[async]>=5.0.0",
-    "httpx2[socks]>=2.18.2",
+    "zeep[async]>=5.0.1",
+    "httpx2[socks]>=2.18.4",
 ]
 
 [build-system]

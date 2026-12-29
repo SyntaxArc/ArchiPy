@@ -859,6 +859,7 @@ You can still configure the resource parameter and error language per transport.
 
 Use `Depends(rest_guard)` on a route, `@rpc_guard` on a servicer method and
 `@users.tool(auth=tool_guard)` on a [Keycloak MCP server](../mcp.md). The MCP import requires the MCP extra.
+See [resource templates and prompts](../mcp.md#guard-resources-and-prompts-with-the-same-policy-beta) for the same policy on reads and renders.
 Apply object authorization in shared business logic. Check the stored owner type and UUID and verify
 the actor may perform the operation. Comparing a path, request or tool argument to the subject is
 only appropriate when that argument identifies a user.

@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, override
 
+from fastmcp.prompts.base import Prompt
+from fastmcp.resources.base import Resource
+from fastmcp.resources.template import ResourceTemplate
 from fastmcp.server.auth.providers.jwt import JWTVerifier
+from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import AuthMiddleware
+from fastmcp.server.transforms import Namespace
+from fastmcp.tools.base import Tool
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from pydantic import ValidationError
 from starlette.middleware import Middleware
@@ -31,14 +38,16 @@ from archipy.models.dtos.keycloak.token_dtos import KeycloakTokenClaimsDTO, Keyc
 from archipy.models.errors import BaseError, ConfigurationError, PermissionDeniedError, UnauthenticatedError
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 
     import mcp_types as mt
     from fastapi import FastAPI
     from fastmcp import FastMCP
+    from fastmcp.prompts.base import PromptResult
+    from fastmcp.resources.base import ResourceResult
     from fastmcp.server.auth import AccessToken, AuthContext
     from fastmcp.server.middleware import CallNext, MiddlewareContext
-    from fastmcp.tools.base import Tool, ToolResult
+    from fastmcp.tools.base import ToolResult
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from archipy.configs.sections.keycloak import KeycloakConfig
@@ -135,11 +144,38 @@ class _KeycloakContext:
 
 
 _source: ContextVar[_KeycloakContext | None] = ContextVar("mcp_keycloak_source", default=None)
-_arguments: ContextVar[Mapping[str, object] | None] = ContextVar("mcp_arguments", default=MappingProxyType({}))
+_arguments: ContextVar[Mapping[str, object] | str | None] = ContextVar("mcp_arguments", default=MappingProxyType({}))
 
 
-class _ToolPolicy:
-    """Apply shared guard settings to a FastMCP tool and its request arguments."""
+@contextmanager
+def _bind_arguments(value: Mapping[str, object] | str | None) -> Generator[None]:
+    """Only discovery uses None. Nested calls restore the outer request on exit."""
+    marker = _arguments.set(value)
+    try:
+        yield
+    finally:
+        _arguments.reset(marker)
+
+
+async def _target(context: AuthContext, arguments: Mapping[str, object] | str, name: str) -> object:
+    """Use FastMCP's own URI parser for the resolved template."""
+    if isinstance(arguments, str):
+        if not isinstance(context.component, ResourceTemplate):
+            return None
+        template = context.component
+        values = template.matches(arguments)
+        if values is None:
+            # Providers can check the original template before FastMCP checks its public URI.
+            for transform in get_context().fastmcp.transforms:
+                if isinstance(transform, Namespace):
+                    (template,) = await transform.list_resource_templates([template])
+            values = template.matches(arguments)
+        return (values or {}).get(name)
+    return arguments.get(name)
+
+
+class _ComponentPolicy:
+    """Apply shared guard settings to a FastMCP component and its request arguments."""
 
     def __init__(
         self,
@@ -148,7 +184,7 @@ class _ToolPolicy:
         resource_type_param: str | None,
         lang: LanguageType,
     ) -> None:
-        """Bind immutable requirements to the tool's resource argument."""
+        """Bind immutable requirements to the component's resource argument."""
         self.policy = policy
         self.resource_type = resource_type
         self.resource_type_param = resource_type_param
@@ -158,19 +194,19 @@ class _ToolPolicy:
         policy = self.policy
         source = _source.get()
         caller = AuthContextManager.get_auth_context()
-        if source is None or caller is None or context.token is None or context.tool is None:
+        if source is None or caller is None or context.token is None:
             return _deny("missing verified context")
         if caller.token.get_secret_value() != context.token.token:
             return _deny("token mismatch")
         if policy.require_organization and caller.selected_organization is None:
-            return _deny("organization required by tool")
+            return _deny("organization required by component")
         roles = set(caller.roles)
         arguments = _arguments.get()
         try:
             _check_scopes(caller.token_info, policy.required_scopes, self.lang)
             _check_roles(roles, policy.required_roles, policy.all_roles_required, self.lang)
             if self.resource_type_param and arguments is not None:
-                target = arguments.get(self.resource_type_param)
+                target = await _target(context, arguments, self.resource_type_param)
                 if not isinstance(target, str) or not target.strip():
                     return _deny("missing resource identifier")
                 _check_resource_access(
@@ -194,7 +230,7 @@ class _ToolPolicy:
 
 
 def create_keycloak_mcp(app: FastAPI, config: KeycloakConfig, path: str = "/mcp") -> FastMCP:
-    """Register a guarded HTTP server with organization selection evaluated per tool."""
+    """Register a guarded HTTP server with organization selection evaluated per component."""
     settings = config.model_copy(deep=True)
     required = settings.TOKEN_VALIDATION.REQUIRE_ORGANIZATION
     settings.TOKEN_VALIDATION.REQUIRE_ORGANIZATION = False
@@ -206,22 +242,27 @@ def create_keycloak_mcp(app: FastAPI, config: KeycloakConfig, path: str = "/mcp"
 
 
 class KeycloakMCPMiddleware(AuthMiddleware):
-    """Require explicit tool auth and bind the actual tool arguments for ownership checks."""
+    """Require explicit component auth and bind request parameters for ownership checks."""
 
     def __init__(self, *, require_organization: bool = False) -> None:
-        """Deny unguarded tools and apply the configured organization default."""
+        """Deny unguarded components and apply the configured organization default."""
         self.require_organization = require_organization
-        super().__init__(auth=self._allows_tool)
+        super().__init__(auth=self._allows_component)
 
-    def _allows_tool(self, context: AuthContext) -> bool:
-        tool = context.tool
+    def _allows_component(self, context: AuthContext) -> bool:
+        component = context.component
         caller = AuthContextManager.get_auth_context()
-        if tool is None or caller is None or not require_tool_auth(context):
-            return _deny("missing caller or tool policy")
+        if (
+            context.token is None
+            or caller is None
+            or not isinstance(component, (Tool, Prompt, Resource, ResourceTemplate))
+            or not component.auth
+        ):
+            return _deny("missing caller or component policy")
         if not self.require_organization or caller.selected_organization is not None:
             return True
-        checks = tool.auth if isinstance(tool.auth, list) else [tool.auth]
-        if any(isinstance(check, _ToolPolicy) and check.policy.require_organization is False for check in checks):
+        checks = component.auth if isinstance(component.auth, list) else [component.auth]
+        if any(isinstance(check, _ComponentPolicy) and check.policy.require_organization is False for check in checks):
             return True
         return _deny("organization required by server")
 
@@ -231,12 +272,39 @@ class KeycloakMCPMiddleware(AuthMiddleware):
         context: MiddlewareContext[mt.ListToolsRequest],
         call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
     ) -> Sequence[Tool]:
-        """Only discovery may defer the resource check."""
-        marker = _arguments.set(None)
-        try:
+        """Defer target checks during discovery."""
+        with _bind_arguments(None):
             return await super().on_list_tools(context, call_next)
-        finally:
-            _arguments.reset(marker)
+
+    @override
+    async def on_list_resources(
+        self,
+        context: MiddlewareContext[mt.ListResourcesRequest],
+        call_next: CallNext[mt.ListResourcesRequest, Sequence[Resource]],
+    ) -> Sequence[Resource]:
+        """Defer target checks during discovery."""
+        with _bind_arguments(None):
+            return await super().on_list_resources(context, call_next)
+
+    @override
+    async def on_list_resource_templates(
+        self,
+        context: MiddlewareContext[mt.ListResourceTemplatesRequest],
+        call_next: CallNext[mt.ListResourceTemplatesRequest, Sequence[ResourceTemplate]],
+    ) -> Sequence[ResourceTemplate]:
+        """Defer target checks during discovery."""
+        with _bind_arguments(None):
+            return await super().on_list_resource_templates(context, call_next)
+
+    @override
+    async def on_list_prompts(
+        self,
+        context: MiddlewareContext[mt.ListPromptsRequest],
+        call_next: CallNext[mt.ListPromptsRequest, Sequence[Prompt]],
+    ) -> Sequence[Prompt]:
+        """Defer target checks during discovery."""
+        with _bind_arguments(None):
+            return await super().on_list_prompts(context, call_next)
 
     @override
     async def on_call_tool(
@@ -244,12 +312,30 @@ class KeycloakMCPMiddleware(AuthMiddleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        """Check the target before dispatch, including when arguments are omitted."""
-        marker = _arguments.set(context.message.arguments or {})
-        try:
+        """Bind the request before FastMCP evaluates component policies."""
+        with _bind_arguments(context.message.arguments or {}):
             return await super().on_call_tool(context, call_next)
-        finally:
-            _arguments.reset(marker)
+
+    @override
+    async def on_get_prompt(
+        self,
+        context: MiddlewareContext[mt.GetPromptRequestParams],
+        call_next: CallNext[mt.GetPromptRequestParams, PromptResult],
+    ) -> PromptResult:
+        """Bind the request before FastMCP evaluates component policies."""
+        with _bind_arguments(context.message.arguments or {}):
+            return await super().on_get_prompt(context, call_next)
+
+    @override
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[mt.ReadResourceRequestParams],
+        call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        """Bind the request before FastMCP evaluates component policies."""
+        with _bind_arguments(str(context.message.uri)):
+            result = await super().on_read_resource(context, call_next)
+            return result.model_copy(update={"cache_scope": "private", "ttl_ms": 0})
 
 
 def mcp_auth(  # noqa: PLR0913, PLR0917 - match fastapi_auth and grpc_auth options
@@ -264,11 +350,11 @@ def mcp_auth(  # noqa: PLR0913, PLR0917 - match fastapi_auth and grpc_auth optio
     require_organization: bool | None = None,
     required_scopes: frozenset[str] | None = None,
 ) -> Callable[[AuthContext], Awaitable[bool]]:
-    """Authorize a FastMCP tool using verified claims and optional Keycloak UMA permissions.
+    """Authorize a FastMCP component using verified claims and optional Keycloak UMA permissions.
 
     Install KeycloakMCPMiddleware for resource checks. Admin roles bypass ownership only.
     Unpack a shared KeycloakGuardPolicyDTO with **policy.
-    Use create_keycloak_mcp for per-tool organization overrides.
+    Use create_keycloak_mcp for per-component organization overrides.
     """
     if (resource_type is not None or resource_type_param is not None) and (
         not resource_type or not resource_type.strip() or not resource_type_param or not resource_type_param.strip()
@@ -288,4 +374,4 @@ def mcp_auth(  # noqa: PLR0913, PLR0917 - match fastapi_auth and grpc_auth optio
         require_organization=require_organization,
     )
 
-    return _ToolPolicy(policy, resource_type, resource_type_param, lang)
+    return _ComponentPolicy(policy, resource_type, resource_type_param, lang)

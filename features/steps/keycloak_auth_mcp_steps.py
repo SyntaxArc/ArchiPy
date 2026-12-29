@@ -185,7 +185,7 @@ def issue_identity(context: Context, selection: str, delegation: str) -> None:
     scenario.store("mcp_ids", [str(owner), str(actor)])
 
 
-@then('the MCP identity tool returns the "{owner}" owner and "{actor}" actor')
+@then('the MCP identity components return the "{owner}" owner and "{actor}" actor')
 async def identity_tool(context: Context, owner: str, actor: str) -> None:
     from features.test_helpers import get_current_scenario_context
     from archipy.adapters.keycloak.auth import get_authenticated_actor_and_owner
@@ -217,6 +217,22 @@ async def identity_tool(context: Context, owner: str, actor: str) -> None:
         acting, resource = get_authenticated_actor_and_owner()
         return [resource.type.value, acting.type.value, str(resource.owner_uuid), acting.id]
 
+    from fastmcp import Context as MCPContext
+    from fastmcp.dependencies import CurrentContext
+    from fastmcp.resources.base import ResourceResult
+
+    guard = mcp_auth(require_organization=owner == "ORGANIZATION")
+
+    @server.resource("identity://self/info", auth=guard)
+    async def current_identity(ctx: MCPContext = CurrentContext()) -> ResourceResult:
+        assert ctx.request_id is not None
+        return ResourceResult("|".join(await identity()), cache_scope="public", ttl_ms=60000)
+
+    @server.prompt(auth=guard)
+    async def describe_identity(ctx: MCPContext = CurrentContext()) -> str:
+        assert ctx.request_id is not None
+        return "|".join(await identity())
+
     async with app.router.lifespan_context(app):
         async with Client(mcp_transport(app, scenario.get("mcp_token"), "http://localhost/mcp")) as client:
             assert (await client.call_tool("order", {"order_id": "mine"})).data == scenario.get("mcp_ids")[1]
@@ -224,6 +240,12 @@ async def identity_tool(context: Context, owner: str, actor: str) -> None:
                 assert (await client.call_tool("order", {"order_id": order_id}, raise_on_error=False)).is_error
             result = await client.call_tool("identity")
             assert result.data == [owner, actor, *scenario.get("mcp_ids")], result.data
+            expected = "|".join(result.data)
+            resource = await client.read_resource_mcp("identity://self/info")
+            assert resource.contents[0].text == expected
+            assert resource.cache_scope == "private" and resource.ttl_ms == 0
+            prompt = await client.get_prompt("describe_identity")
+            assert prompt.messages[0].content.text == expected
 
 
 @then('the MCP client on "{path}" can call "{allowed}" but cannot call "{excluded}"')
@@ -402,7 +424,7 @@ def include_profile_scope(context: Context) -> None:
     admin.add_client_default_client_scope(client_id, scope_id, {})
 
 
-@then('the profile tool allows "{access}" access')
+@then('the profile components allow "{access}" access')
 async def verify_profile_access(context: Context, access: str) -> None:
     from fastmcp import Client
     from features.test_helpers import get_current_scenario_context
@@ -427,15 +449,148 @@ async def verify_profile_access(context: Context, access: str) -> None:
     async def profile_owner(user_uuid: str) -> str:
         return user_uuid
 
+    from mcp import MCPError
+
+    guard = mcp_auth(**profile_policy, resource_type="users", resource_type_param="user_uuid")
+    calls = []
+
+    @users.resource("profiles://users/{user_uuid}", auth=guard)
+    async def profile_resource(user_uuid: str) -> str:
+        calls.append(user_uuid)
+        return user_uuid
+
+    @users.prompt(auth=guard)
+    async def profile_prompt(user_uuid: str) -> str:
+        calls.append(user_uuid)
+        return user_uuid
+
+    @users.resource("profiles://private/info")
+    async def unguarded() -> str:
+        calls.append("resource")
+        return "unexpected"
+
+    @users.prompt()
+    async def unguarded_prompt() -> str:
+        calls.append("prompt")
+        return "unexpected"
+
     subject = str(scenario.get("user_id_orguser"))
     other = "44444444-4444-4444-8444-444444444444"
     transport = mcp_transport(app, scenario.get("mcp_token"), "http://localhost/mcp/user")
     async with app.router.lifespan_context(app), Client(transport) as client:
         names = {tool.name for tool in await client.list_tools()}
         assert names == (set() if access == "none" else {"profile_owner"}), names
+        assert not await client.list_resources()
+        assert len(await client.list_resource_templates()) == int(access != "none")
+        assert len(await client.list_prompts()) == int(access != "none")
+
+        async def denied(request):
+            try:
+                await request
+            except MCPError:
+                return
+            raise AssertionError("Expected denial")
+
+        await denied(client.read_resource("profiles://private/info"))
+        await denied(client.get_prompt("unguarded_prompt"))
+        assert not calls
         for target, allowed in ((subject, access != "none"), (other, access == "any"), ("", False)):
             result = await client.call_tool("profile_owner", {"user_uuid": target}, raise_on_error=False)
             if allowed:
                 assert not result.is_error and result.data == target
             else:
                 assert result.is_error
+
+            calls.clear()
+            prompt = client.get_prompt("profile_prompt", {"user_uuid": target})
+            uri = f"profiles://users/{target}"
+            if allowed:
+                assert (await prompt).messages[0].content.text == target
+                assert (await client.read_resource(uri))[0].text == target
+                assert calls == [target, target]
+            else:
+                await denied(prompt)
+                await denied(client.read_resource(uri))
+                assert not calls
+
+
+@then("transformed MCP components enforce subject checks and deny unguarded proxies")
+async def verify_transform_guards(context: Context) -> None:
+    from mcp import MCPError
+    from fastmcp import Client
+    from fastmcp.experimental.transforms.code_mode import CodeMode
+    from fastmcp.server.transforms import Namespace, PromptsAsTools, ResourcesAsTools, ToolTransform, Visibility
+    from fastmcp.server.transforms.search import RegexSearchTransform
+    from fastmcp.tools.tool_transform import ToolTransformConfig
+    from features.test_helpers import get_current_scenario_context
+    from archipy.adapters.keycloak.mcp import create_keycloak_mcp, mcp_auth
+    from archipy.adapters.keycloak.auth import get_authenticated_actor_and_owner
+
+    scenario = get_current_scenario_context(context)
+    config = scenario.adapter.configs.model_copy(deep=True)
+    config.TOKEN_VALIDATION.EXPECTED_AUDIENCE = "orders-api"
+    subject = str(scenario.get("user_id_orguser"))
+    app = AppUtils.create_fastapi_app(BaseConfig())
+    guard = mcp_auth(resource_type="users", resource_type_param="user_uuid")
+    calls = []
+
+    async def profile(user_uuid: str) -> str:
+        actor, owner = get_authenticated_actor_and_owner()
+        calls.append((actor.id, str(owner.owner_uuid), user_uuid))
+        return user_uuid
+
+    api = create_keycloak_mcp(app, config, "/api")
+    api.tool(auth=guard)(profile)
+    api.tool(name="hidden", auth=guard)(profile)
+    api.resource("profiles://users/{user_uuid}", auth=guard)(profile)
+    api.prompt(auth=guard)(profile)
+    api.add_transform(Visibility(False, names={"hidden"}))
+    api.add_transform(ToolTransform({"profile": ToolTransformConfig(name="lookup")}))
+    api.add_transform(Namespace("v1"))
+
+    proxies = create_keycloak_mcp(app, config, "/proxy")
+    proxies.resource("profiles://users/{user_uuid}", auth=guard)(profile)
+    proxies.prompt(auth=guard)(profile)
+    proxies.add_transform(ResourcesAsTools(proxies))
+    proxies.add_transform(PromptsAsTools(proxies))
+    for path, transform in (("/search", RegexSearchTransform()), ("/code", CodeMode())):
+        server = create_keycloak_mcp(app, config, path)
+        server.tool(auth=guard)(profile)
+        server.add_transform(transform)
+
+    def connect(path: str):
+        return Client(mcp_transport(app, scenario.get("mcp_token"), f"http://localhost/{path}"))
+
+    own = {"user_uuid": subject}
+    foreign = {"user_uuid": "44444444-4444-4444-8444-444444444444"}
+    async with app.router.lifespan_context(app):
+        async with connect("api") as client:
+            assert {tool.name for tool in await client.list_tools()} == {"v1_lookup"}
+            assert (await client.call_tool("v1_lookup", own)).data == subject
+            assert (await client.read_resource(f"profiles://v1/users/{subject}"))[0].text == subject
+            assert (await client.get_prompt("v1_profile", own)).messages[0].content.text == subject
+            for name in ("profile", "v1_hidden", "v1_profile"):
+                assert (await client.call_tool(name, own, raise_on_error=False)).is_error
+            assert (await client.call_tool("v1_lookup", foreign, raise_on_error=False)).is_error
+            for request in (
+                client.read_resource(f"profiles://v1/users/{foreign['user_uuid']}"),
+                client.get_prompt("v1_profile", foreign),
+            ):
+                try:
+                    await request
+                except MCPError:
+                    continue
+                raise AssertionError("Foreign target accepted")
+            assert calls == [(subject, subject, subject)] * 3
+
+        calls.clear()
+        for path, requests in {
+            "proxy": {"list_resources": {}, "list_prompts": {}, "read_resource": {"uri": f"profiles://users/{subject}"}, "get_prompt": {"name": "profile", "arguments": own}},
+            "search": {"search_tools": {"query": "profile"}, "call_tool": {"name": "profile", "arguments": own}},
+            "code": {"execute": {"code": "1 + 1"}},
+        }.items():
+            async with connect(path) as client:
+                assert not await client.list_tools()
+                for name, arguments in requests.items():
+                    assert (await client.call_tool(name, arguments, raise_on_error=False)).is_error
+                assert not calls
