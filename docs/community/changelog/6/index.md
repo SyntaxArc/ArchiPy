@@ -9,6 +9,7 @@ description: "Release history for the ArchiPy 6.x series"
 
 | Version | Date | Summary |
 |---------|------|---------|
+| [6.6.0](6.6.0.md) | 2026-12-29 | Extends beta Keycloak MCP policies to resources, URI templates and prompts. |
 | [6.5.1](6.5.1.md) | 2026-12-28 | Expands the beta MCP tutorial and tests profile access with real Keycloak UMA permissions. |
 | [6.5.0](6.5.0.md) | 2026-12-28 | Adds beta MCP tool authorization and shared Keycloak policies for FastAPI, gRPC and MCP. |
 | [6.4.1](6.4.1.md) | 2026-12-28 | Adds a standalone beta MCP tutorial and aligns FastAPI and development dependency minimums with the lockfile. |
